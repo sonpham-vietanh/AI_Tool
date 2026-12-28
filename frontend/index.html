@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/style.css" />
+  <link rel="stylesheet" href="assets/style.css?v=20261228b" />
 </head>
 <body class="serif-preview">
 
@@ -803,9 +803,9 @@
                     <div class="ab-field">
                       <label for="abProviderSelect">Nguồn giọng đọc (TTS Engine)</label>
                       <select id="abProviderSelect" class="input-select-sm">
-                        <option value="edge" selected>Edge TTS (Microsoft Neural — Miễn phí)</option>
-                        <option value="openai">OpenAI TTS / Gateway (/audio/speech)</option>
+                        <option value="edge" selected>Edge TTS (Microsoft Neural — Miễn phí · Sẵn sàng)</option>
                         <option value="gemini">Google Gemini TTS (Studio Neural)</option>
+                        <option value="openai">OpenAI TTS / Gateway (/audio/speech)</option>
                         <option value="elevenlabs">ElevenLabs Studio</option>
                       </select>
                     </div>
@@ -833,6 +833,10 @@
                         <span>Bỏ trích dẫn học thuật (Author, 2020)</span>
                       </label>
                     </div>
+                  </div>
+                  <div id="abPreviewPlayerRow" class="ab-preview-row hidden">
+                    <span id="abPreviewLabel" class="text-xs text-muted">🔊 Mẫu giọng đọc:</span>
+                    <audio id="abPreviewAudio" class="ab-audio-el" controls></audio>
                   </div>
                 </div>
 
@@ -1086,7 +1090,7 @@
               <span>Bỏ trích dẫn học thuật (Author, 2020)</span>
             </label>
           </div>
-          <audio id="ttsPreviewAudio" class="hidden"></audio>
+          <audio id="ttsPreviewAudio" class="ab-audio-el hidden" controls style="margin-top: 8px; width: 100%;"></audio>
         </div>
 
         <div id="testConnectionResult" class="connection-alert hidden"></div>
@@ -1109,6 +1113,6 @@
   <!-- TOAST CONTAINER -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="assets/app.js"></script>
+  <script src="assets/app.js?v=20261228b"></script>
 </body>
 </html>

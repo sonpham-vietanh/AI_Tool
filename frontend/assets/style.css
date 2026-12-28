@@ -1640,12 +1640,15 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   border-bottom: 1px solid var(--border);
   padding-bottom: 0.45rem;
 }
 
 .preview-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.35rem;
 }
 
@@ -2591,5 +2594,15 @@ body.serif-preview .preview-dst-text {
   gap: 14px;
   margin-top: 8px;
   padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ab-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
 }

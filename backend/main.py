@@ -97,10 +97,22 @@ def _load_saved_settings() -> LLMConfig:
         concurrency_env = max(1, min(32, int(os.environ.get("BTH_CONCURRENCY", "4"))))
     except ValueError:
         concurrency_env = 4
+    gemini_keys_raw = (
+        os.environ.get("BTH_GEMINI_API_KEY")
+        or os.environ.get("GEMINI_API_KEY")
+        or os.environ.get("GOOGLE_GENERATIVE_AI_API_KEY")
+        or ""
+    ).strip()
+    gemini_keys_env = [k.strip() for k in re.split(r"[,;\r\n]+", gemini_keys_raw) if k.strip()]
+    gemini_model_env = (os.environ.get("BTH_GEMINI_MODEL") or "").strip() or "gemini-2.5-pro"
+    gemini_base_env = (os.environ.get("BTH_GEMINI_BASE_URL") or "").strip() or None
     return LLMConfig(
         provider="openai",
         base_url=os.environ.get("BTH_BASE_URL", "https://api.openai.com/v1"),
         api_keys=[os.environ["BTH_API_KEY"]] if os.environ.get("BTH_API_KEY") else [],
+        gemini_api_keys=gemini_keys_env,
+        gemini_model=gemini_model_env,
+        gemini_base_url=gemini_base_env,
         model=model_env,
         agent_glossary_model=model_env,
         agent_translator_model=model_env,
@@ -113,6 +125,7 @@ def _load_saved_settings() -> LLMConfig:
         editor_selective=True,
         tts_provider=(os.environ.get("BTH_TTS_PROVIDER") or "edge").strip().lower(),
         tts_voice=(os.environ.get("BTH_TTS_VOICE") or "vi-VN-HoaiMyNeural").strip(),
+        tts_model=(os.environ.get("BTH_TTS_MODEL") or "").strip(),
         tts_api_key=(os.environ.get("BTH_TTS_API_KEY") or "").strip(),
     )
 
@@ -1308,6 +1321,7 @@ async def api_get_settings() -> Dict[str, Any]:
     data = _mask_settings(GLOBAL_SETTINGS.model_dump())
     # Provide UI friendly alias as well
     data["ui_provider"] = "gtx" if data["provider"] == "google_free" else data["provider"]
+    data["settings_locked"] = _settings_locked()
     data["cache_stats"] = default_cache.get_stats()
     return {"ok": True, "settings": data}
 
@@ -2233,10 +2247,22 @@ class AudiobookPreviewRequest(BaseModel):
 
 @app.get("/api/audiobook/voices")
 async def api_audiobook_voices() -> Dict[str, Any]:
+    has_tts_key = bool((GLOBAL_SETTINGS.tts_api_key or "").strip())
+    has_gw_key = bool(GLOBAL_SETTINGS.api_keys)
+    has_gm_key = bool(GLOBAL_SETTINGS.gemini_api_keys)
+    gw_url = (GLOBAL_SETTINGS.base_url or "").lower()
+    is_official_openai = "api.openai.com" in gw_url or not gw_url
+    provider_ready = {
+        "edge": True,
+        "openai": has_tts_key or (has_gw_key and is_official_openai),
+        "gemini": has_tts_key or has_gm_key,
+        "elevenlabs": has_tts_key,
+    }
     return {
         "ok": True,
         "providers": TTS_PROVIDER_INFO,
         "voices": TTS_VOICE_CATALOG,
+        "provider_ready": provider_ready,
         "ffmpeg_available": ffmpeg_available(),
     }
 
@@ -2246,10 +2272,12 @@ async def api_audiobook_preview(req: Optional[AudiobookPreviewRequest] = None) -
     ov = req.model_dump(exclude_none=True) if req else {}
     sample_text = ov.pop("text", "")
     ab_cfg = _build_audiobook_config_from_llm(GLOBAL_SETTINGS, ov)
+    tts_cache = AudioChunkCache(str(STORAGE_DIR / "tts_cache"))
     try:
         audio_bytes, audio_ext = await synthesize_sample(
             ab_cfg,
             sample_text=sample_text,
+            cache=tts_cache,
             fallback_openai_key=(GLOBAL_SETTINGS.api_keys[0] if GLOBAL_SETTINGS.api_keys else ""),
             fallback_openai_base_url=str(GLOBAL_SETTINGS.base_url or ""),
             fallback_gemini_key=(

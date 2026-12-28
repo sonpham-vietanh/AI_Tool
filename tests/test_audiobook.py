@@ -483,3 +483,14 @@ if conftest.MAIN_IMPORT_ERROR is None:
             assert cl["ok"] is True
             assert cl["removed_tts_entries"] == 1
             assert cl["tts_cache_stats"]["entries"] == 0
+
+
+    def test_env_gemini_api_key_loads_into_settings_and_marks_gemini_tts_ready(api_env, monkeypatch):
+        monkeypatch.setenv("BTH_GEMINI_API_KEY", "AIzaTestGeminiKey12345")
+        cfg = m._load_saved_settings()
+        assert cfg.gemini_api_keys == ["AIzaTestGeminiKey12345"]
+        monkeypatch.setattr(m, "GLOBAL_SETTINGS", cfg)
+        with TestClient(m.app, base_url="http://localhost:8088") as c:
+            v = c.get("/api/audiobook/voices").json()
+            assert v["provider_ready"]["edge"] is True
+            assert v["provider_ready"]["gemini"] is True

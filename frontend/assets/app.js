@@ -168,7 +168,9 @@
     tts_clean_script: true,
     tts_strip_citations: false,
   };
-  let ttsCatalog = { providers: {}, voices: {}, ffmpeg_available: false };
+  let ttsCatalog = { providers: {}, voices: {}, provider_ready: {}, ffmpeg_available: false };
+  let discoveredGatewayModels = new Set();
+  let settingsLocked = false;
   let abPlayingJobId = null;
   let abPlayingChapterIdx = 0;
   let abRenderedSig = "";
@@ -523,6 +525,7 @@
           appSettings.tts_rate = Number(s.tts_rate) || 1.0;
           appSettings.tts_clean_script = s.tts_clean_script !== false;
           appSettings.tts_strip_citations = !!s.tts_strip_citations;
+          settingsLocked = !!s.settings_locked;
           if (el("autoAudiobookCheckbox")) {
             el("autoAudiobookCheckbox").checked = appSettings.auto_audiobook;
           }
@@ -588,6 +591,7 @@
       let totalCount = 0;
       (data.gateway_models || []).forEach((m) => {
         totalCount++;
+        discoveredGatewayModels.add(m);
         ensureSelectHasOption(qSelect, m, "optgroupGateway");
         ensureSelectHasOption(gwSelect, m);
       });
@@ -1600,6 +1604,7 @@
           ttsCatalog = {
             providers: data.providers || {},
             voices: data.voices || {},
+            provider_ready: data.provider_ready || {},
             ffmpeg_available: !!data.ffmpeg_available,
           };
         }
@@ -1617,16 +1622,23 @@
     const descEl = el("abProviderDesc");
     if (!descEl) return;
     const info = ttsCatalog.providers && ttsCatalog.providers[provider];
+    const readyMap = ttsCatalog.provider_ready || {};
+    const isReady = readyMap[provider] !== false;
+    const readyHint = isReady
+      ? "✅ Sẵn sàng sử dụng ngay."
+      : provider === "gemini"
+      ? "⚠️ Chưa có Google Gemini API Key (đặt BTH_GEMINI_API_KEY trên server hoặc nhập ở Cài đặt; hoặc dùng Edge TTS miễn phí bên cạnh)."
+      : "⚠️ Nguồn này chưa có TTS API Key riêng (chọn Edge TTS miễn phí để dùng ngay).";
     const ffmpegHint = ttsCatalog.ffmpeg_available
-      ? "Hỗ trợ đầy đủ MP3 gộp, M4B có mục lục chương & ZIP từng chương."
-      : "Chưa phát hiện FFmpeg: xuất MP3 gộp & ZIP từng chương.";
+      ? "Xuất đủ MP3 gộp, M4B có mục lục chương & ZIP từng chương."
+      : "Xuất MP3 gộp & ZIP từng chương.";
     descEl.textContent = info
-      ? `${info.description} ${ffmpegHint}`
-      : ffmpegHint;
+      ? `${readyHint} ${info.description} ${ffmpegHint}`
+      : `${readyHint} ${ffmpegHint}`;
   }
 
-  async function previewTtsVoice(params, btnEl) {
-    const audioEl = el("ttsPreviewAudio");
+  async function previewTtsVoice(params, btnEl, target = "studio") {
+    const audioEl = target === "modal" ? el("ttsPreviewAudio") : (el("abPreviewAudio") || el("ttsPreviewAudio"));
     if (!audioEl) return;
     const origText = btnEl ? btnEl.textContent : "";
     if (btnEl) {
@@ -1647,8 +1659,20 @@
       if (abPreviewBlobUrl) URL.revokeObjectURL(abPreviewBlobUrl);
       abPreviewBlobUrl = URL.createObjectURL(blob);
       audioEl.src = abPreviewBlobUrl;
-      await audioEl.play();
-      showToast(`Đang phát mẫu giọng: ${params.voice || params.provider}`, "success");
+      if (target === "modal") {
+        audioEl.classList.remove("hidden");
+      } else {
+        el("abPreviewPlayerRow")?.classList.remove("hidden");
+        if (el("abPreviewLabel")) {
+          el("abPreviewLabel").textContent = `🔊 Mẫu giọng (${params.provider || "edge"} · ${params.voice || ""}):`;
+        }
+      }
+      try {
+        await audioEl.play();
+        showToast(`Đang phát mẫu giọng: ${params.voice || params.provider}`, "success");
+      } catch (_playErr) {
+        showToast("Đã tạo xong mẫu giọng — bấm nút ▶ trên trình phát bên dưới để nghe!", "info");
+      }
     } catch (err) {
       showToast(err.message || "Lỗi nghe thử giọng đọc", "error");
     } finally {
@@ -1862,7 +1886,13 @@
     const stripCitations = !!el("abStripCitationsCheckbox")?.checked;
 
     const btn = el("btnAbStart");
-    if (btn) btn.disabled = true;
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang khởi chạy...";
+    }
+    el("abProgressCard")?.classList.remove("hidden");
+    el("abEmptyState")?.classList.add("hidden");
+    if (el("abStatusMessage")) el("abStatusMessage").textContent = "Đang gửi lệnh thu âm sách nói tới máy chủ...";
     try {
       const res = await fetch(`/api/jobs/${encodeURIComponent(activeJobId)}/audiobook`, {
         method: "POST",
@@ -1884,7 +1914,10 @@
       await fetchJobsList();
     } catch (err) {
       showToast(err.message || "Lỗi khi tạo sách nói", "error");
-      if (btn) btn.disabled = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "🎧 Tạo Sách nói ngay";
+      }
     }
   }
 
@@ -2768,7 +2801,8 @@
           rate: Number(el("abRateRange")?.value || 1.0),
           target_lang_code: el("targetLangSelect")?.value || "vi",
         },
-        e.currentTarget
+        e.currentTarget,
+        "studio"
       );
     });
 
@@ -2824,7 +2858,8 @@
           rate: Number(el("settingTtsRateRange")?.value || 1.0),
           target_lang_code: el("targetLangSelect")?.value || "vi",
         },
-        e.currentTarget
+        e.currentTarget,
+        "modal"
       );
     });
     el("bookBriefTextarea")?.addEventListener("input", (e) => {
@@ -2861,8 +2896,26 @@
         const prov = pill.getAttribute("data-provider") || "openai";
         appSettings.provider = prov;
         if (prov === "gemini") {
-          appSettings.model = appSettings.gemini_model || "gemini-2.5-pro";
           if (!appSettings.gemini_api_keys || appSettings.gemini_api_keys.length === 0) {
+            // If gateway exposes ag/gemini-* models, switch directly to gateway Gemini instead of failing
+            const gwGemini = Array.from(discoveredGatewayModels).find((m) =>
+              m.toLowerCase().includes("gemini")
+            );
+            if (gwGemini && appSettings.api_keys && appSettings.api_keys.length > 0) {
+              appSettings.provider = "openai";
+              appSettings.model = gwGemini;
+              syncSettingsToModal();
+              updateHeaderPills();
+              showToast(`Đã chuyển sang Gemini qua Gateway: ${gwGemini}`, "success");
+              return;
+            }
+            if (settingsLocked) {
+              showToast(
+                "Chưa đặt BTH_GEMINI_API_KEY trên server. Hãy chọn model ag/gemini-* từ Gateway ở ô Model!",
+                "warning"
+              );
+              return;
+            }
             showToast(
               "Hãy dán API Key Gemini Ultra / AI Studio vào Kho 2 để kích hoạt Gemini!",
               "info"
@@ -2870,9 +2923,10 @@
             openSettingsModal(true);
             return;
           }
+          appSettings.model = appSettings.gemini_model || "gemini-2.5-pro";
         } else if (prov === "openai") {
           if (!appSettings.model || appSettings.model.startsWith("gemini") || appSettings.model === "gtx-free") {
-            appSettings.model = "cc/claude-sonnet-5-5";
+            appSettings.model = "cc/claude-opus-5-5";
           }
         } else if (prov === "gtx") {
           appSettings.model = "gtx-free";
@@ -2909,7 +2963,13 @@
       } else if (val.startsWith("deepseek")) {
         appSettings.provider = "openai";
         appSettings.model = val;
-      } else if (val.includes("/") && !val.startsWith("cc/")) {
+      } else if (
+        discoveredGatewayModels.has(val) ||
+        /^(cc|ag|mmf|oc)\//i.test(val)
+      ) {
+        appSettings.provider = "openai";
+        appSettings.model = val;
+      } else if (val.includes("/")) {
         appSettings.provider = "openrouter";
         appSettings.model = val;
       } else if (val.includes(":")) {

@@ -6,6 +6,7 @@ import base64
 import hashlib
 import logging
 import os
+import socket
 import struct
 from pathlib import Path
 from typing import Optional, Tuple
@@ -18,14 +19,8 @@ logger = logging.getLogger(__name__)
 
 
 SAMPLE_TEXTS = {
-    "vi": (
-        "Xin chào! Đây là bản nghe thử giọng đọc sách nói từ hệ thống AI Book Translator Hub. "
-        "Giọng đọc rõ ràng, nhịp độ tự nhiên, sẵn sàng chuyển đổi trọn bộ cuốn sách của bạn thành sách nói chuẩn xuất bản."
-    ),
-    "en": (
-        "Hello! This is a voice preview from AI Book Translator Hub. "
-        "Your translated book is ready to be narrated cleanly chapter by chapter."
-    ),
+    "vi": "Xin chào! Đây là giọng đọc sách nói chuẩn xuất bản từ AI Book Translator Hub.",
+    "en": "Hello! This is a voice preview from AI Book Translator Hub.",
     "zh": "你好！这是来自 AI Book Translator Hub 的有声书试听样本。",
     "ja": "こんにちは。AI Book Translator Hub のオーディオブック試聴サンプルです。",
     "ko": "안녕하세요. AI Book Translator Hub 오디오북 음성 미리듣기입니다.",
@@ -153,11 +148,30 @@ async def _synthesize_edge(text: str, config: AudiobookConfig) -> Tuple[bytes, s
     rate_str = _rate_to_edge_percent(config.rate)
     pitch = (config.pitch or "+0Hz").strip() or "+0Hz"
 
-    comm = edge_tts.Communicate(text=text, voice=voice, rate=rate_str, pitch=pitch)
-    buf = bytearray()
-    async for chunk in comm.stream():
-        if chunk.get("type") == "audio" and chunk.get("data"):
-            buf.extend(chunk["data"])
+    # Force IPv4 in aiohttp to avoid 15-20s IPv6 SYN timeouts inside Linux/Docker containers
+    connector = None
+    try:
+        import aiohttp
+
+        connector = aiohttp.TCPConnector(family=socket.AF_INET)
+    except Exception:
+        connector = None
+
+    try:
+        kwargs = {"text": text, "voice": voice, "rate": rate_str, "pitch": pitch}
+        if connector is not None:
+            kwargs["connector"] = connector
+        comm = edge_tts.Communicate(**kwargs)
+        buf = bytearray()
+        async for chunk in comm.stream():
+            if chunk.get("type") == "audio" and chunk.get("data"):
+                buf.extend(chunk["data"])
+    finally:
+        if connector is not None:
+            try:
+                await connector.close()
+            except Exception:
+                pass
     if not buf:
         raise RuntimeError(f"Edge TTS trả về audio rỗng (giọng: {voice}).")
     return bytes(buf), "mp3"
@@ -405,19 +419,20 @@ async def synthesize_sample(
     config: AudiobookConfig,
     sample_text: str = "",
     *,
+    cache: Optional[AudioChunkCache] = None,
     fallback_openai_key: str = "",
     fallback_openai_base_url: str = "",
     fallback_gemini_key: str = "",
     fallback_gemini_base_url: str = "",
 ) -> Tuple[bytes, str]:
-    """Generate a short preview audio clip for voice auditioning."""
+    """Generate a short preview audio clip for voice auditioning (cached for instant replay)."""
     lang = (config.target_lang_code or "vi").split("-")[0].strip().lower()
     text = (sample_text or "").strip() or SAMPLE_TEXTS.get(lang, SAMPLE_TEXTS["vi"])
     text = text[:450]
     return await synthesize_text(
         text,
         config,
-        cache=None,
+        cache=cache,
         fallback_openai_key=fallback_openai_key,
         fallback_openai_base_url=fallback_openai_base_url,
         fallback_gemini_key=fallback_gemini_key,
