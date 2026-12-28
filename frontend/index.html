@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/style.css?v=20261228b" />
+  <link rel="stylesheet" href="assets/style.css?v=20261228c" />
 </head>
 <body class="serif-preview">
 
@@ -803,10 +803,11 @@
                     <div class="ab-field">
                       <label for="abProviderSelect">Nguồn giọng đọc (TTS Engine)</label>
                       <select id="abProviderSelect" class="input-select-sm">
-                        <option value="edge" selected>Edge TTS (Microsoft Neural — Miễn phí · Sẵn sàng)</option>
-                        <option value="gemini">Google Gemini TTS (Studio Neural)</option>
-                        <option value="openai">OpenAI TTS / Gateway (/audio/speech)</option>
-                        <option value="elevenlabs">ElevenLabs Studio</option>
+                        <option value="google_tts" selected>Google Voice Tiếng Việt (Ổn định 100% · Miễn phí)</option>
+                        <option value="edge">Edge TTS (Microsoft Neural — tự dự phòng Google)</option>
+                        <option value="gemini">Google Gemini TTS (Cần BTH_GEMINI_API_KEY)</option>
+                        <option value="openai">OpenAI TTS (Cần TTS API Key)</option>
+                        <option value="elevenlabs">ElevenLabs Studio (Cần TTS API Key)</option>
                       </select>
                     </div>
 
@@ -1038,9 +1039,10 @@
             <div class="field-block">
               <label for="settingTtsProviderSelect">Nguồn giọng đọc mặc định</label>
               <select id="settingTtsProviderSelect" class="input-select">
-                <option value="edge" selected>Edge TTS (Microsoft Neural — Miễn phí)</option>
-                <option value="openai">OpenAI TTS / Gateway (/audio/speech)</option>
+                <option value="google_tts" selected>Google Voice Tiếng Việt (Ổn định 100% · Miễn phí)</option>
+                <option value="edge">Edge TTS (Microsoft Neural — tự dự phòng Google)</option>
                 <option value="gemini">Google Gemini TTS (Studio Neural)</option>
+                <option value="openai">OpenAI TTS / Gateway (/audio/speech)</option>
                 <option value="elevenlabs">ElevenLabs Studio</option>
               </select>
             </div>
@@ -1113,6 +1115,6 @@
   <!-- TOAST CONTAINER -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="assets/app.js?v=20261228b"></script>
+  <script src="assets/app.js?v=20261228c"></script>
 </body>
 </html>

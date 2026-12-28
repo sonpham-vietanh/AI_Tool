@@ -6,17 +6,25 @@ from typing import Any, Dict, List
 from pydantic import BaseModel, Field, field_validator
 
 
-SUPPORTED_TTS_PROVIDERS = ("edge", "openai", "gemini", "elevenlabs")
+SUPPORTED_TTS_PROVIDERS = ("google_tts", "edge", "openai", "gemini", "elevenlabs")
 
 
 PROVIDER_INFO: Dict[str, Dict[str, Any]] = {
+    "google_tts": {
+        "id": "google_tts",
+        "label": "Google Voice (Tiếng Việt · Ổn định 100% · Miễn phí)",
+        "requires_key": False,
+        "default_model": "google-tts",
+        "models": ["google-tts"],
+        "description": "Giọng đọc Google Tiếng Việt rõ ràng, ổn định tuyệt đối trên VPS, miễn phí, không cần API key và không bị chặn IP.",
+    },
     "edge": {
         "id": "edge",
-        "label": "Edge TTS (Microsoft Neural — Miễn phí)",
+        "label": "Edge TTS (Microsoft Neural — tự dự phòng Google nếu bị chặn IP)",
         "requires_key": False,
         "default_model": "edge-neural",
         "models": ["edge-neural"],
-        "description": "Giọng đọc Neural tiếng Việt rất tự nhiên (Hoài My / Nam Minh), miễn phí, không cần API key.",
+        "description": "Giọng đọc Neural tiếng Việt (Hoài My / Nam Minh). Tự động chuyển dự phòng sang Google Voice nếu Microsoft chặn IP máy chủ.",
     },
     "openai": {
         "id": "openai",
@@ -50,6 +58,16 @@ PROVIDER_INFO: Dict[str, Dict[str, Any]] = {
 
 
 VOICE_CATALOG: Dict[str, List[Dict[str, str]]] = {
+    "google_tts": [
+        {"id": "vi", "name": "Tiếng Việt (Nữ · Chuẩn rõ ràng, ổn định 100%)", "lang": "vi", "gender": "female"},
+        {"id": "en", "name": "English (Clear Standard Narrator)", "lang": "en", "gender": "female"},
+        {"id": "zh-CN", "name": "中文 (Standard Mandarin)", "lang": "zh", "gender": "female"},
+        {"id": "ja", "name": "日本語 (Standard Japanese)", "lang": "ja", "gender": "female"},
+        {"id": "ko", "name": "한국어 (Standard Korean)", "lang": "ko", "gender": "female"},
+        {"id": "fr", "name": "Français (Standard French)", "lang": "fr", "gender": "female"},
+        {"id": "de", "name": "Deutsch (Standard German)", "lang": "de", "gender": "female"},
+        {"id": "es", "name": "Español (Standard Spanish)", "lang": "es", "gender": "female"},
+    ],
     "edge": [
         # Vietnamese
         {
@@ -128,6 +146,7 @@ VOICE_CATALOG: Dict[str, List[Dict[str, str]]] = {
 
 
 DEFAULT_VOICES_BY_PROVIDER: Dict[str, str] = {
+    "google_tts": "vi",
     "edge": "vi-VN-HoaiMyNeural",
     "openai": "nova",
     "gemini": "Kore",
@@ -138,6 +157,11 @@ DEFAULT_VOICES_BY_PROVIDER: Dict[str, str] = {
 def resolve_default_voice(provider: str, target_lang_code: str = "vi") -> str:
     prov = (provider or "edge").strip().lower()
     lang = (target_lang_code or "vi").split("-")[0].strip().lower()
+    if prov == "google_tts":
+        for v in VOICE_CATALOG["google_tts"]:
+            if v["lang"] == lang:
+                return v["id"]
+        return "vi"
     if prov == "edge":
         for v in VOICE_CATALOG["edge"]:
             if v["lang"] == lang:

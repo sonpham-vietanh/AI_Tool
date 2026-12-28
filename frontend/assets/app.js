@@ -674,7 +674,7 @@
     if (el("settingAutoAudiobookCheckbox")) el("settingAutoAudiobookCheckbox").checked = !!appSettings.auto_audiobook;
     if (el("settingTtsCleanScriptCheckbox")) el("settingTtsCleanScriptCheckbox").checked = appSettings.tts_clean_script !== false;
     if (el("settingTtsStripCitationsCheckbox")) el("settingTtsStripCitationsCheckbox").checked = !!appSettings.tts_strip_citations;
-    el("ttsStudioApiRow")?.classList.toggle("hidden", ttsProv === "edge");
+    el("ttsStudioApiRow")?.classList.toggle("hidden", ttsProv === "edge" || ttsProv === "google_tts");
 
     // Also sync Studio Audiobook tab controls if untouched
     if (el("abProviderSelect") && !el("abProviderSelect").dataset.userTouched) {
@@ -1579,10 +1579,13 @@
   function populateTtsVoiceSelect(selectEl, provider, desiredVoice) {
     if (!selectEl) return;
     const list = (ttsCatalog.voices && ttsCatalog.voices[provider]) || [];
-    const fallbackList = [
-      { id: "vi-VN-HoaiMyNeural", name: "Hoài My (Nữ · Tiếng Việt)" },
-      { id: "vi-VN-NamMinhNeural", name: "Nam Minh (Nam · Tiếng Việt)" },
-    ];
+    const fallbackList =
+      provider === "google_tts"
+        ? [{ id: "vi", name: "Tiếng Việt (Nữ · Chuẩn rõ ràng, ổn định 100%)" }]
+        : [
+            { id: "vi-VN-HoaiMyNeural", name: "Hoài My (Nữ · Tiếng Việt)" },
+            { id: "vi-VN-NamMinhNeural", name: "Nam Minh (Nam · Tiếng Việt)" },
+          ];
     const items = list.length ? list : fallbackList;
     selectEl.innerHTML = items
       .map((v) => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.name)}</option>`)
@@ -2840,7 +2843,7 @@
     el("settingTtsProviderSelect")?.addEventListener("change", (e) => {
       const prov = e.target.value;
       populateTtsVoiceSelect(el("settingTtsVoiceSelect"), prov, "");
-      el("ttsStudioApiRow")?.classList.toggle("hidden", prov === "edge");
+      el("ttsStudioApiRow")?.classList.toggle("hidden", prov === "edge" || prov === "google_tts");
     });
     el("settingTtsRateRange")?.addEventListener("input", (e) => {
       if (el("settingTtsRateVal")) {

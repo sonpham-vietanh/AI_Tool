@@ -25,6 +25,7 @@ from .tts_engines import AudioChunkCache, synthesize_text
 logger = logging.getLogger(__name__)
 
 CHUNK_LIMITS_BY_PROVIDER = {
+    "google_tts": 1200,
     "edge": 1800,
     "openai": 1600,
     "gemini": 1200,

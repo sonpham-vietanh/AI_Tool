@@ -6,16 +6,26 @@ import base64
 import hashlib
 import logging
 import os
+import re
+import shutil
 import socket
 import struct
+import subprocess
+import tempfile
+import time
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
+from urllib.parse import quote
 
 import httpx
 
 from .config import AudiobookConfig
 
 logger = logging.getLogger(__name__)
+
+# If Edge TTS is blocked/throttled on a datacenter IP, remember for 5 min so chunks immediately
+# use Google Voice without waiting on repeated 8-second Edge timeouts.
+_EDGE_COOLDOWN_UNTIL: float = 0.0
 
 
 SAMPLE_TEXTS = {
@@ -134,6 +144,139 @@ def _pcm16_to_wav(pcm_bytes: bytes, sample_rate: int = 24000, channels: int = 1)
         data_size,
     )
     return header + pcm_bytes
+
+
+_GTTS_SPLIT_RE = re.compile(r"(?<=[.!?…;:])\s+")
+
+
+def _split_for_google_tts(text: str, max_len: int = 175) -> List[str]:
+    """Split text cleanly into <=175 char segments respecting sentence/clause boundaries."""
+    clean = re.sub(r"\s+", " ", (text or "").strip())
+    if not clean:
+        return []
+    if len(clean) <= max_len:
+        return [clean]
+    parts: List[str] = []
+    for sent in _GTTS_SPLIT_RE.split(clean):
+        sent = sent.strip()
+        if not sent:
+            continue
+        if len(sent) <= max_len:
+            if parts and len(parts[-1]) + len(sent) + 1 <= max_len:
+                parts[-1] = f"{parts[-1]} {sent}"
+            else:
+                parts.append(sent)
+            continue
+        # Split long sentence on commas/spaces
+        sub_buf: List[str] = []
+        sub_len = 0
+        for word in sent.split(" "):
+            if not word:
+                continue
+            if len(word) > max_len:
+                if sub_buf:
+                    parts.append(" ".join(sub_buf))
+                    sub_buf = []
+                    sub_len = 0
+                for i in range(0, len(word), max_len):
+                    parts.append(word[i : i + max_len])
+                continue
+            if sub_buf and sub_len + len(word) + 1 > max_len:
+                parts.append(" ".join(sub_buf))
+                sub_buf = [word]
+                sub_len = len(word)
+            else:
+                sub_buf.append(word)
+                sub_len += len(word) + 1
+        if sub_buf:
+            parts.append(" ".join(sub_buf))
+    return parts
+
+
+def _apply_atempo_mp3_sync(mp3_bytes: bytes, rate: float) -> bytes:
+    """Adjust MP3 playback speed cleanly using ffmpeg atempo when rate != 1.0."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin or abs(rate - 1.0) < 0.04:
+        return mp3_bytes
+    clamped = max(0.6, min(1.6, float(rate)))
+    try:
+        with tempfile.TemporaryDirectory(prefix="bth_tempo_") as td:
+            in_p = Path(td) / "in.mp3"
+            out_p = Path(td) / "out.mp3"
+            in_p.write_bytes(mp3_bytes)
+            kwargs = {
+                "stdin": subprocess.DEVNULL,
+                "stdout": subprocess.PIPE,
+                "stderr": subprocess.PIPE,
+                "timeout": 45,
+                "check": False,
+            }
+            if os.name == "nt":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            proc = subprocess.run(
+                [
+                    ffmpeg_bin,
+                    "-y",
+                    "-i",
+                    str(in_p),
+                    "-filter:a",
+                    f"atempo={clamped:.2f}",
+                    "-c:a",
+                    "libmp3lame",
+                    "-b:a",
+                    "96k",
+                    "-ar",
+                    "24000",
+                    "-ac",
+                    "1",
+                    str(out_p),
+                ],
+                **kwargs,
+            )
+            if proc.returncode == 0 and out_p.is_file() and out_p.stat().st_size > 64:
+                return out_p.read_bytes()
+    except Exception as exc:
+        logger.debug("atempo skipped: %s", exc)
+    return mp3_bytes
+
+
+async def _synthesize_google_tts(text: str, config: AudiobookConfig) -> Tuple[bytes, str]:
+    """Synthesize clean Vietnamese / multilingual speech via Google Translate TTS (zero key, VPS-safe)."""
+    lang = (config.target_lang_code or "vi").strip()
+    if config.provider == "google_tts" and config.effective_voice() in (
+        "vi", "en", "zh-CN", "ja", "ko", "fr", "de", "es"
+    ):
+        tl = config.effective_voice()
+    else:
+        tl = "zh-CN" if lang.lower().startswith("zh") else lang.split("-")[0].lower() or "vi"
+
+    segments = _split_for_google_tts(text, max_len=175)
+    if not segments:
+        raise ValueError("Đoạn văn bản đọc bị trống.")
+
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        ),
+        "Referer": "https://translate.google.com/",
+    }
+    buf = bytearray()
+    async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, headers=headers) as client:
+        for seg in segments:
+            url = (
+                f"https://translate.google.com/translate_tts"
+                f"?ie=UTF-8&client=tw-ob&tl={quote(tl)}&q={quote(seg)}"
+            )
+            resp = await client.get(url)
+            if resp.status_code >= 400 or len(resp.content) < 64:
+                raise RuntimeError(f"Google Voice TTS lỗi HTTP {resp.status_code}")
+            buf.extend(resp.content)
+
+    raw_mp3 = bytes(buf)
+    if abs(float(config.rate) - 1.0) >= 0.04:
+        raw_mp3 = await asyncio.to_thread(_apply_atempo_mp3_sync, raw_mp3, float(config.rate))
+    return raw_mp3, "mp3"
 
 
 async def _synthesize_edge(text: str, config: AudiobookConfig) -> Tuple[bytes, str]:
@@ -377,10 +520,27 @@ async def synthesize_text(
             return hit
 
     last_exc: Optional[Exception] = None
-    for attempt in range(max(1, max_retries)):
+    global _EDGE_COOLDOWN_UNTIL
+    attempts = 1 if config.provider == "edge" else max(1, max_retries)
+    for attempt in range(attempts):
         try:
-            if config.provider == "edge":
-                audio_bytes, ext = await _synthesize_edge(clean, config)
+            if config.provider == "google_tts":
+                audio_bytes, ext = await _synthesize_google_tts(clean, config)
+            elif config.provider == "edge":
+                if time.time() < _EDGE_COOLDOWN_UNTIL:
+                    audio_bytes, ext = await _synthesize_google_tts(clean, config)
+                else:
+                    try:
+                        audio_bytes, ext = await asyncio.wait_for(
+                            _synthesize_edge(clean, config), timeout=8.0
+                        )
+                    except Exception as edge_exc:
+                        logger.warning(
+                            "Edge TTS unavailable/throttled (%s) — seamlessly falling back to Google Voice TTS for 5 min.",
+                            edge_exc,
+                        )
+                        _EDGE_COOLDOWN_UNTIL = time.time() + 300.0
+                        audio_bytes, ext = await _synthesize_google_tts(clean, config)
             elif config.provider == "openai":
                 audio_bytes, ext = await _synthesize_openai(
                     clean,
@@ -409,8 +569,8 @@ async def synthesize_text(
             msg = str(exc).lower()
             if any(k in msg for k in ("chưa có api key", "401", "403", "chưa cài")):
                 raise
-            if attempt + 1 < max_retries:
-                await asyncio.sleep(1.2 * (attempt + 1))
+            if attempt + 1 < attempts:
+                await asyncio.sleep(1.0 * (attempt + 1))
 
     raise RuntimeError(f"Không thể tổng hợp giọng đọc ({config.provider}): {last_exc}")
 

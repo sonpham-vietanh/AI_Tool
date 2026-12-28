@@ -494,3 +494,36 @@ if conftest.MAIN_IMPORT_ERROR is None:
             v = c.get("/api/audiobook/voices").json()
             assert v["provider_ready"]["edge"] is True
             assert v["provider_ready"]["gemini"] is True
+
+
+def test_google_tts_splitter_and_edge_failover(tmp_path, monkeypatch):
+    from backend.audiobook import tts_engines as te
+
+    segs = te._split_for_google_tts(
+        "Câu một rất rõ ràng. " + ("Nội dung dài cần tách mượt mà theo ranh giới từ " * 8),
+        max_len=120,
+    )
+    assert len(segs) >= 3
+    assert all(len(s) <= 120 for s in segs)
+
+    # Reset cooldown and verify Edge failure seamlessly falls back to Google Voice TTS without raising
+    monkeypatch.setattr(te, "_EDGE_COOLDOWN_UNTIL", 0.0)
+
+    async def broken_edge(txt, cfg):
+        raise RuntimeError("ConnectionClosedBeforeAudio 1006")
+
+    async def ok_google(txt, cfg):
+        return b"ID3" + b"\xff\xfb\x90\x00" * 32, "mp3"
+
+    monkeypatch.setattr(te, "_synthesize_edge", broken_edge)
+    monkeypatch.setattr(te, "_synthesize_google_tts", ok_google)
+
+    data, ext = run(
+        synthesize_text(
+            "Xin chào kiểm tra dự phòng.",
+            AudiobookConfig(provider="edge", voice="vi-VN-HoaiMyNeural"),
+            cache=AudioChunkCache(str(tmp_path / "c")),
+        )
+    )
+    assert ext == "mp3" and data.startswith(b"ID3")
+    assert te._EDGE_COOLDOWN_UNTIL > time.time()

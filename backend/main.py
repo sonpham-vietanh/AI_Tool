@@ -123,8 +123,14 @@ def _load_saved_settings() -> LLMConfig:
         auto_glossary=True,
         enable_editor_agent=(os.environ.get("BTH_DISABLE_EDITOR") != "1"),
         editor_selective=True,
-        tts_provider=(os.environ.get("BTH_TTS_PROVIDER") or "edge").strip().lower(),
-        tts_voice=(os.environ.get("BTH_TTS_VOICE") or "vi-VN-HoaiMyNeural").strip(),
+        tts_provider=(
+            os.environ.get("BTH_TTS_PROVIDER")
+            or ("google_tts" if (os.environ.get("BTH_ALLOWED_HOSTS") or os.environ.get("BTH_ALLOW_REMOTE")) else "edge")
+        ).strip().lower(),
+        tts_voice=(
+            os.environ.get("BTH_TTS_VOICE")
+            or ("vi" if (os.environ.get("BTH_ALLOWED_HOSTS") or os.environ.get("BTH_ALLOW_REMOTE")) else "vi-VN-HoaiMyNeural")
+        ).strip(),
         tts_model=(os.environ.get("BTH_TTS_MODEL") or "").strip(),
         tts_api_key=(os.environ.get("BTH_TTS_API_KEY") or "").strip(),
     )
@@ -2253,6 +2259,7 @@ async def api_audiobook_voices() -> Dict[str, Any]:
     gw_url = (GLOBAL_SETTINGS.base_url or "").lower()
     is_official_openai = "api.openai.com" in gw_url or not gw_url
     provider_ready = {
+        "google_tts": True,
         "edge": True,
         "openai": has_tts_key or (has_gw_key and is_official_openai),
         "gemini": has_tts_key or has_gm_key,
