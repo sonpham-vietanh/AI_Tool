@@ -257,3 +257,31 @@ def test_prompts_contain_contrastive_few_shot_exemplars_and_micro_detail_rules()
         assert "Bản sửa đổi: 02-2021" in prompt
         assert "Văn phòng Chương trình Giáo dục Đặc biệt thuộc Bộ Giáo dục Hoa Kỳ" in prompt
 
+
+
+def test_three_layer_education_first_prompt_isolation_and_tech_leak_filter():
+    from backend.llm.client import _has_en_term_leak
+    from backend.llm.prompts import is_education_domain
+
+    # Education-First default: auto, education, academic keep 100% of education exemplars
+    for preset in ("auto", "education", "academic"):
+        assert is_education_domain(preset) is True
+        sp = build_system_prompt(target_lang="Tiếng Việt", is_batch=True, genre_preset=preset)
+        ep = build_editor_system_prompt(target_lang="Tiếng Việt", is_batch=True, genre_preset=preset)
+        assert "Thầy Roberts" in sp and "FEW-SHOT EXEMPLARS" in sp
+        assert "Thầy Roberts" in ep and "FEW-SHOT EXEMPLARS" in ep
+
+    # Explicit non-education genres use Layer 1 Base Rules without early-childhood classroom exemplars
+    for preset in ("tech", "business", "literature", "xianxia"):
+        assert is_education_domain(preset) is False
+        sp = build_system_prompt(target_lang="Tiếng Việt", is_batch=True, genre_preset=preset)
+        ep = build_editor_system_prompt(target_lang="Tiếng Việt", is_batch=True, genre_preset=preset)
+        assert "BASE PUBLISHING RULES" in sp and "<b>...</b>" in sp
+        assert "BASE PUBLISHING RULES" in ep and "<b>...</b>" in ep
+        assert "Cô Delfino" not in sp and "Cô Delfino" not in ep
+        assert "Bạn Kevin" not in sp
+
+    # Leak detector: strict for education/auto, relaxed for tech false positives
+    assert _has_en_term_leak("Review Data and Form", "Xem lại Data và Form", genre_preset="auto") is True
+    assert _has_en_term_leak("Review Data and Form", "Xem lại Data và Form", genre_preset="education") is True
+    assert _has_en_term_leak("Review Data and Form", "Xem lại Data và Form", genre_preset="tech") is False

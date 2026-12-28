@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from contextlib import asynccontextmanager
 import hmac
 import json
 import logging
@@ -491,6 +492,7 @@ def _create_job_record(
         "agent_logs": [],
         "outputs": {},  # {"primary": "/api/download/...", "bilingual": "...", "docx": "..."}
         "output_files": {},  # filename labels
+        "layout_qa": None,  # PDF layout QA report (rendered / shrunk / heavy_shrunk / overflow / review_pages)
         "auto_audiobook": bool(config.auto_audiobook),
         "audiobook": None,
         "book_meta": None,
@@ -950,11 +952,22 @@ async def _execute_translation_pipeline(
             job["active_agent"] = 5
             job["status"] = "packaging"
             job["progress"] = 96.0
+            layout_qa = res.get("layout_qa")
+            if isinstance(layout_qa, dict):
+                job["layout_qa"] = layout_qa
+                rev_pages = layout_qa.get("review_pages") or []
+                qa_note = (
+                    f" — QA chế bản: {layout_qa.get('rendered', 0)} khung, "
+                    f"{layout_qa.get('heavy_shrunk', 0)} co chữ mạnh, {layout_qa.get('overflow', 0)} tràn"
+                    + (f" (cần soát trang: {', '.join(str(p) for p in rev_pages[:15])})" if rev_pages else " (không tràn lề)")
+                )
+            else:
+                qa_note = ""
             _append_agent_log(
                 job,
                 5,
                 "Agent 5 · Chế Bản & Xuất Bản",
-                "Hoàn tất tái tạo bố cục PDF (nhúng font Tiếng Việt) & xuất kèm file Word (.DOCX)",
+                f"Hoàn tất tái tạo bố cục PDF (nhúng font Tiếng Việt) & xuất kèm file Word (.DOCX){qa_note}",
                 "PDF Layout Engine",
             )
 
@@ -1123,34 +1136,33 @@ async def _execute_translation_pipeline(
 # FASTAPI APP & ENDPOINTS
 # ============================================================================
 
+
+@asynccontextmanager
+async def _lifespan(app_instance: FastAPI):
+    _restore_jobs_from_store()
+    persister_task = asyncio.create_task(_job_persister_loop())
+    app_instance.state.job_persister = persister_task
+    try:
+        yield
+    finally:
+        persister_task.cancel()
+        for t in list(JOB_TASKS.values()) + list(AUDIOBOOK_TASKS.values()):
+            if not t.done():
+                t.cancel()
+        # Let cancelled pipelines mark themselves 'interrupted' and persist.
+        pending = [t for t in list(JOB_TASKS.values()) + list(AUDIOBOOK_TASKS.values())]
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+        for job in list(JOBS.values()):
+            _persist_job(job, force=True)
+
+
 app = FastAPI(
     title="AI Book Translator Hub API",
-    version="2.5.0",
-    description="1-Click Book Search, Auto-Download & Multi-Agent/Multi-Thread AI Book Translation Hub",
+    version="2.6.0",
+    description="1-Click Book Search, Auto-Download & Multi-Agent/Multi-Thread AI Book Translation + Audiobook Hub",
+    lifespan=_lifespan,
 )
-
-
-
-@app.on_event("startup")
-async def _start_job_persister() -> None:
-    _restore_jobs_from_store()
-    app.state.job_persister = asyncio.create_task(_job_persister_loop())
-
-
-@app.on_event("shutdown")
-async def _flush_jobs_on_shutdown() -> None:
-    task = getattr(app.state, "job_persister", None)
-    if task:
-        task.cancel()
-    for t in list(JOB_TASKS.values()) + list(AUDIOBOOK_TASKS.values()):
-        if not t.done():
-            t.cancel()
-    # Let cancelled pipelines mark themselves 'interrupted' and persist.
-    pending = [t for t in list(JOB_TASKS.values()) + list(AUDIOBOOK_TASKS.values())]
-    if pending:
-        await asyncio.gather(*pending, return_exceptions=True)
-    for job in list(JOBS.values()):
-        _persist_job(job, force=True)
 
 
 ALLOWED_ORIGIN_RE = r"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$"
@@ -2371,17 +2383,30 @@ async def api_stream_audiobook_chapter(job_id: str, chapter_index: int) -> FileR
 
 @app.get("/api/cache/stats")
 async def api_cache_stats() -> Dict[str, Any]:
-    return {"ok": True, "cache_stats": default_cache.get_stats()}
+    tts_cache = AudioChunkCache(str(STORAGE_DIR / "tts_cache"))
+    return {
+        "ok": True,
+        "cache_stats": default_cache.get_stats(),
+        "tts_cache_stats": tts_cache.get_stats(),
+    }
 
 
 @app.post("/api/cache/clear")
 async def api_cache_clear() -> Dict[str, Any]:
     removed = default_cache.clear()
+    tts_cache = AudioChunkCache(str(STORAGE_DIR / "tts_cache"))
+    removed_tts = tts_cache.clear()
     return {
         "ok": True,
         "removed_entries": removed,
+        "removed_tts_entries": removed_tts,
         "cache_stats": default_cache.get_stats(),
-        "message": f"Đã xóa sạch {removed} đoạn dịch trong Bộ nhớ đệm (Cache)!",
+        "tts_cache_stats": tts_cache.get_stats(),
+        "message": (
+            f"Đã xóa sạch {removed} đoạn dịch & {removed_tts} đoạn âm thanh TTS trong Bộ nhớ đệm (Cache)!"
+            if removed_tts
+            else f"Đã xóa sạch {removed} đoạn dịch trong Bộ nhớ đệm (Cache)!"
+        ),
     }
 
 

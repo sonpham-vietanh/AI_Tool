@@ -530,9 +530,6 @@
             el("quickCustomPromptInput").value = appSettings.custom_prompt || "";
           }
           if (s.cache_stats) {
-            if (el("headerCacheText")) {
-              el("headerCacheText").textContent = `Bật (${s.cache_stats.total_entries || 0} đoạn)`;
-            }
             if (el("headerCacheCountText")) {
               el("headerCacheCountText").textContent = String(s.cache_stats.total_entries || 0);
             }
@@ -1369,16 +1366,32 @@
     if (qBox) {
       const uq = jobUntranslated(job);
       const warns = Array.isArray(job.warnings) ? job.warnings : [];
+      const qa = job.layout_qa && typeof job.layout_qa === "object" ? job.layout_qa : null;
       let html = jobEngineChip(job);
       if (uq.n > 0) {
         html += `<span class="engine-chip engine-chip-warn">⚠ ${uq.n} đoạn chưa dịch (${uq.pct.toFixed(1).replace(/\.0$/, "")}%)</span>`;
+      }
+      if (qa && Number(qa.rendered || 0) > 0) {
+        const ov = Number(qa.overflow || 0);
+        const hs = Number(qa.heavy_shrunk || 0);
+        const sh = Number(qa.shrunk || 0);
+        const rev = Array.isArray(qa.review_pages) ? qa.review_pages : [];
+        if (ov > 0 || hs > 0) {
+          const pagesStr = rev.length
+            ? ` · Soát trang: ${rev.slice(0, 12).join(", ")}${rev.length > 12 ? "…" : ""}`
+            : "";
+          html += `<span class="engine-chip engine-chip-warn" title="Báo cáo chế bản PDF: số khung bị co chữ mạnh (<72%) hoặc tràn khung">📐 Chế bản PDF: ${qa.rendered} khung · ${hs} co mạnh · ${ov} tràn${escapeHtml(pagesStr)}</span>`;
+        } else {
+          html += `<span class="engine-chip" title="Báo cáo chế bản PDF">📐 Chế bản PDF chuẩn: ${qa.rendered} khung (${sh} co nhẹ · 0 tràn)</span>`;
+        }
       }
       if (warns.length) {
         html += `<ul class="job-warn-list">${warns.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul>`;
       }
       qBox.innerHTML = html;
       qBox.classList.toggle("hidden", !html);
-      qBox.classList.toggle("has-warn", uq.n > 0 || warns.length > 0 || job.effective_provider === "google_free");
+      const hasQaWarn = Boolean(qa && (Number(qa.overflow || 0) > 0 || Number(qa.heavy_shrunk || 0) > 0));
+      qBox.classList.toggle("has-warn", uq.n > 0 || warns.length > 0 || hasQaWarn || job.effective_provider === "google_free");
     }
 
     if (el("activeJobLangBadge")) {
@@ -2833,8 +2846,6 @@
     // Settings Modal & Header Pills
     el("openSettingsBtn")?.addEventListener("click", () => openSettingsModal(false));
     el("headerProviderPill")?.addEventListener("click", () => openSettingsModal(false));
-    el("headerKeysPill")?.addEventListener("click", () => openSettingsModal(false));
-    el("btnQuickAddGeminiKey")?.addEventListener("click", () => openSettingsModal(true));
     el("closeSettingsBtn")?.addEventListener("click", closeSettingsModal);
     el("btnCancelSettings")?.addEventListener("click", closeSettingsModal);
     el("btnSaveSettings")?.addEventListener("click", saveSettingsFromModal);

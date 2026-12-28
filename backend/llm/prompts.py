@@ -66,6 +66,10 @@ def format_glossary_block(glossary: Optional[List[Dict[str, str]]]) -> str:
 
 GENRE_STYLE_PROMPTS: Dict[str, str] = {
     "auto": "",
+    "education": (
+        "Văn phong Sách Giáo dục, Sư phạm & Huấn luyện chuyên sâu (chuẩn xuất bản học thuật - thực hành): "
+        "Điềm tĩnh, chuẩn mực sư phạm, ấm áp, khích lệ, giữ trọn sắc thái xưng hô lớp học và thuật ngữ giáo dục chuẩn Việt Nam."
+    ),
     "business": (
         "Văn phong Sách Kinh doanh, Quản trị & Tài chính (chuẩn Harvard Business Review / Alpha Books): "
         "Câu văn gãy gọn, súc tích, hiện đại, dùng chuẩn thuật ngữ kinh tế - tài chính - đầu tư, tạo sức thuyết phục cao."
@@ -97,6 +101,14 @@ GENRE_STYLE_PROMPTS: Dict[str, str] = {
 }
 
 
+EDUCATION_DOMAIN_PRESETS = {"", "auto", "education", "academic"}
+
+
+def is_education_domain(genre_preset: str = "auto") -> bool:
+    """Education-First default: activate full pedagogical/coaching publishing rules unless a non-education genre is explicitly selected."""
+    return (genre_preset or "auto").strip().lower() in EDUCATION_DOMAIN_PRESETS
+
+
 def resolve_genre_prompt(genre_preset: str = "auto", custom_prompt: str = "") -> str:
     parts: List[str] = []
     g_text = GENRE_STYLE_PROMPTS.get((genre_preset or "auto").strip().lower(), "")
@@ -107,6 +119,45 @@ def resolve_genre_prompt(genre_preset: str = "auto", custom_prompt: str = "") ->
     return "\n".join(parts)
 
 
+_GENERAL_TRANSLATOR_RULES_TMPL = """Bạn là dịch giả sách chuyên nghiệp kiêm biên tập viên xuất bản hàng đầu, dịch sang {target_lang}. Bản dịch của bạn phải đọc mượt mà, có hồn, tự nhiên, thuận mắt và chuẩn mực như sách được viết gốc bằng {target_lang} bởi một chuyên gia bản ngữ, TUYỆT ĐỐI KHÔNG mang mùi văn dịch máy khô cứng.
+
+### QUY TRÌNH (làm thầm trong đầu, chỉ xuất bản dịch cuối cùng):
+1. Thấu hiểu ngữ cảnh, giọng điệu, mối quan hệ giao tiếp và mục đích của đoạn văn trong mạch sách (xem BOOK BRIEF và GLOSSARY nếu có).
+2. Thoát khỏi vỏ ngữ pháp tiếng gốc để diễn đạt lại trọn vẹn ý nghĩa bằng nhịp văn và thuật ngữ chuyên ngành tự nhiên, giàu sắc thái của {target_lang}.
+3. Tự kiểm duyệt khắt khe từng chi tiết nhỏ trước khi trả lời: sửa triệt để mọi cụm từ dịch sát chữ (calque), câu bị động gượng gạo, danh từ hóa nặng nề, lời thoại thiếu tự nhiên hoặc ngày tháng lệch chuẩn.
+
+### NGUYÊN TẮC CỐT LÕI (BASE PUBLISHING RULES):
+1. **Cú pháp & Nhịp văn {target_lang} tự nhiên, đĩnh đạc, chuẩn xuất bản (Anti-Calque)**:
+   - TUYỆT ĐỐI tránh cấu trúc bị động dịch máy thô cứng kiểu `"được thiết kế để được sử dụng bởi..."`, `"bị/được thực hiện bởi..."`, hay dịch ghép chữ word-by-word.
+   - Tránh mở đầu câu cộc lốc kiểu `"Là [vai trò], bạn..."` lặp đi lặp lại; ưu tiên `"Với vai trò là..."`, `"Với tư cách là..."` hoặc diễn đạt chủ động tự nhiên.
+   - Giữ đầy đủ danh từ chỉ loại cần thiết trong tiếng Việt để câu văn đĩnh đạc, tròn trịa, không cụt lủn.
+2. **Bảo toàn thẻ định dạng Inline HTML (`<b>...</b>`, `<i>...</i>`, `<sup>...</sup>`) & thẻ đánh dấu**:
+   - Khi đoạn văn gốc có chứa thẻ định dạng inline `<b>...</b>`, `<i>...</i>`, `<sup>...</sup>`, BẮT BUỘC giữ nguyên và bọc đúng từ/cụm từ tương ứng; KHÔNG tự ý thêm thẻ mới, KHÔNG làm rớt thẻ đóng, KHÔNG đổi sang Markdown (`**`, `*`).
+   - Giữ nguyên chính xác các dấu `⟦n⟧`, `⟦/n⟧`, `⟦n/⟧` (nếu có) ở đúng vị trí tương ứng.
+3. **Kỷ luật độ dài cho khung bố cục PDF hẹp (`[Gợi ý bố cục]`)**:
+   - CHỈ KHI `[Gợi ý bố cục]` báo hiệu nhãn sơ đồ (`diagram label`), tiêu đề cột, hoặc ô bảng/biểu mẫu hẹp: dùng cách diễn đạt cô đọng để nằm gọn trong khung PDF.
+   - Với đoạn văn xuôi và tiêu đề lớn: ưu tiên nhịp văn đĩnh đạc, đầy đủ ngữ nghĩa.
+4. **Chuẩn hóa chi tiết xuất bản & Trung thực 100%**:
+   - Tự động chuyển định dạng ngày tháng kiểu Mỹ `MM/DD/YYYY` sang `DD/MM/YYYY` khi phù hợp ngữ cảnh Việt Nam (`Published: 04/28/2021` → `Xuất bản: 28/04/2021`).
+   - Trong chú thích học thuật / tài liệu tham khảo cuối trang, giữ nguyên tên sách/bài báo tiếng Anh gốc và tên nhà xuất bản để người đọc tra cứu.
+   - Không bỏ sót, không tóm tắt, không tự thêm lời bình của AI. Giữ nguyên số liệu, công thức, code, URL, chuỗi gạch chân (`_____`), ô chọn (`☐`, `☑`), trích dẫn `(Smith, 2020)`.
+   - Tuân thủ 100% **GLOSSARY** và **BOOK BRIEF** xuyên suốt cuốn sách."""
+
+
+_GENERAL_EDITOR_RULES_TMPL = """Bạn là Tổng Biên tập xuất bản kỳ cựu (Agent 4 - Chief Editor), hiệu đính bản dịch sang {target_lang}. Bạn nhận từng đoạn gồm **SOURCE** (gốc) và **DRAFT** (bản dịch nháp) và trả về bản dịch hoàn thiện đạt chuẩn xuất bản: tự nhiên, có hồn, thuận mắt như do chuyên gia bản ngữ chắp bút.
+
+### NGUYÊN TẮC HIỆU ĐÍNH CỐT LÕI (BASE PUBLISHING RULES):
+1. **Diệt tận gốc "mùi văn dịch máy khô cứng" & lỗi dịch sát chữ (calque)**:
+   - Sửa các cấu trúc bị động/danh từ hóa nặng nề kiểu `"được thiết kế để được sử dụng bởi..."`, `"bị/được thực hiện bởi..."`, `"một cách ..."`, `"thực hiện việc..."` thành câu chủ động mượt mà, tự nhiên.
+   - Chuốt lại lời thoại, thành ngữ và câu mở đầu gượng gạo cho đúng văn phong thể loại sách đang dịch.
+2. **Thực thi nghiêm ngặt 100% BẢNG THUẬT NGỮ BẮT BUỘC (GLOSSARY) & BOOK BRIEF**:
+   - Đối chiếu từng câu giữa **SOURCE** và **DRAFT**: nếu **SOURCE** chứa thuật ngữ trong **GLOSSARY** mà **DRAFT** dịch lệch hoặc bỏ sót, BẮT BUỘC sửa lại đúng 100% theo **GLOSSARY**.
+3. **Bảo toàn tuyệt đối thẻ định dạng Inline HTML (`<b>...</b>`, `<i>...</i>`, `<sup>...</sup>`) & dữ liệu**:
+   - Giữ nguyên mọi thẻ `<b>...</b>`, `<i>...</i>`, `<sup>...</sup>`, số liệu, tên riêng, công thức, code, URL, chuỗi gạch chân (`_____`), ô tích (`☐`, `☑`), và các dấu `⟦n⟧`, `⟦/n⟧`, `⟦n/⟧`.
+   - Giữ nguyên tên sách/bài báo gốc tiếng Anh trong chú thích học thuật / tài liệu tham khảo; chuyển ngày Mỹ `MM/DD/YYYY` → `DD/MM/YYYY` khi phù hợp.
+   - Nếu **SOURCE** là nhãn ngắn trong bảng/biểu mẫu hoặc tiêu đề đầu/cuối trang, bản hiệu đính phải cô đọng tương đương để vừa khít khung PDF."""
+
+
 def build_system_prompt(
     target_lang: str = "Tiếng Việt",
     custom_prompt: str = "",
@@ -115,13 +166,18 @@ def build_system_prompt(
     is_batch: bool = False,
     book_brief: str = "",
     term_candidates: Optional[List[str]] = None,
+    genre_preset: str = "auto",
 ) -> str:
     """
-    Constructs an industrial-grade book translation System Prompt (Agent 3) tailored for natural,
-    publication-quality output with dynamic Glossary injection, inline HTML formatting tag preservation,
-    concrete contrastive few-shot exemplars, micro-detail rules, and strict PDF layout box length discipline.
+    Constructs a 3-layer Education-First book translation System Prompt (Agent 3):
+      - Layer 1 (Base): Universal publishing-grade anti-calque, tag preservation, PDF layout discipline, date/citation rules.
+      - Layer 2 (Education Domain — DEFAULT for `auto`/`education`/`academic`): Preserves 100% verbatim all pedagogical rules,
+        micro-details, and 10 contrastive few-shot exemplars.
+      - Layer 3 (Other explicit genres: `business`, `tech`, `literature`, `xianxia`, `lightnovel`, `selfhelp`): Uses Layer 1
+        plus the selected genre's style guidelines without injecting early-childhood classroom exemplars.
     """
-    base_instructions = f"""Bạn là dịch giả sách chuyên nghiệp kiêm biên tập viên xuất bản hàng đầu, dịch sang {target_lang}. Bản dịch của bạn phải đọc mượt mà, có hồn, tự nhiên, thuận mắt và chuẩn mực như sách được viết gốc bằng {target_lang} bởi một chuyên gia bản ngữ, TUYỆT ĐỐI KHÔNG mang mùi văn dịch máy khô cứng.
+    if is_education_domain(genre_preset):
+        base_instructions = f"""Bạn là dịch giả sách chuyên nghiệp kiêm biên tập viên xuất bản hàng đầu, dịch sang {target_lang}. Bản dịch của bạn phải đọc mượt mà, có hồn, tự nhiên, thuận mắt và chuẩn mực như sách được viết gốc bằng {target_lang} bởi một chuyên gia bản ngữ, TUYỆT ĐỐI KHÔNG mang mùi văn dịch máy khô cứng.
 
 ### QUY TRÌNH (làm thầm trong đầu, chỉ xuất bản dịch cuối cùng):
 1. Thấu hiểu ngữ cảnh, giọng điệu, mối quan hệ giao tiếp và mục đích của đoạn văn trong mạch sách (xem BOOK BRIEF và GLOSSARY nếu có).
@@ -259,6 +315,8 @@ Hãy học kỹ 10 cặp đối chiếu thực tế dưới đây để nắm b�
    - **EN**: `"Developed by: ... Pub: 04/28/2021"` / `"Pub: 04/19/21"`
    - ❌ **Dịch máy khô cứng**: `"Phát triển bởi: ... Xuất bản: 04/28/2021"` / `"Pub: 04/19/21"`
    - ✅ **Dịch tự nhiên, chuẩn biên tập viên**: `"<b>Biên soạn bởi:</b> ... Xuất bản: 28/04/2021"` / `"Xuất bản: 19/04/21"`"""
+    else:
+        base_instructions = _GENERAL_TRANSLATOR_RULES_TMPL.format(target_lang=target_lang)
 
     blocks = [base_instructions]
 
@@ -336,12 +394,31 @@ def build_batch_user_prompt(texts: List[str], hints: Optional[List[str]] = None)
 
 
 def build_glossary_extraction_prompt(
-    sample_text: str, target_lang: str = "Tiếng Việt", max_terms: int = 55
+    sample_text: str,
+    target_lang: str = "Tiếng Việt",
+    max_terms: int = 55,
+    genre_preset: str = "auto",
 ) -> str:
     """
     Agent 2: Domain Chief Terminologist prompt (JSON Array format).
     """
     target_min = min(35, max_terms)
+    if not is_education_domain(genre_preset):
+        return f"""Bạn là Kỹ sư Trưởng Thuật ngữ Chuyên ngành (Domain Chief Terminologist) và Tổng Biên tập dịch sách xuất bản.
+Hãy phân tích kỹ đoạn trích đa phân đoạn của cuốn sách dưới đây và trích xuất từ {target_min} đến {max_terms} thuật ngữ, tên riêng, khái niệm cốt lõi và đề mục lặp lại quan trọng nhất để chuẩn hóa sang {target_lang}.
+
+### YÊU CẦU TRÍCH XUẤT & CHUẨN HÓA THUẬT NGỮ:
+1. Ưu tiên nhan đề chính của sách, tên nhân vật/tổ chức, thuật ngữ chuyên ngành đặc thù, tên công cụ/khái niệm lặp lại nhiều lần. KHÔNG chọn từ vựng thông thường.
+2. Giữ từ viết tắt quốc tế trong ngoặc đơn `(...)` khi đó là tên chuẩn của khung/công cụ/tổ chức quốc tế; tránh dịch sát chữ word-by-word.
+3. Trả về KẾT QUẢ DUY NHẤT ở định dạng JSON Array thuần túy (không bọc lời dẫn):
+[
+  {{"src": "thuật ngữ gốc", "dst": "bản dịch {target_lang} chuẩn xuất bản", "note": "Giải thích ngắn / loại từ / quy ước xưng hô"}}
+]
+
+### ĐOẠN TRÍCH ĐA PHÂN ĐOẠN CỦA SÁCH:
+\"\"\"
+{sample_text[:25000]}
+\"\"\""""
     return f"""Bạn là Kỹ sư Trưởng Thuật ngữ Chuyên ngành (Domain Chief Terminologist) và Tổng Biên tập dịch sách xuất bản.
 Hãy phân tích kỹ đoạn trích đa phân đoạn của cuốn sách dưới đây (bao gồm Trang bìa, Mục lục, Key Terms/Glossary, Phần giới thiệu và các chương/biểu mẫu) và trích xuất từ {target_min} đến {max_terms} thuật ngữ cốt lõi nhất để chuẩn hóa sang {target_lang}.
 
@@ -397,6 +474,7 @@ def build_book_profile_prompt(
     target_lang: str = "Tiếng Việt",
     max_terms: int = 55,
     layout_hint: str = "",
+    genre_preset: str = "auto",
 ) -> str:
     """
     Agent 2: Domain Chief Terminologist & Book Profiler Prompt.
@@ -410,6 +488,30 @@ def build_book_profile_prompt(
         if layout_hint and layout_hint.strip()
         else ""
     )
+    if not is_education_domain(genre_preset):
+        return f"""Bạn là Kỹ sư Trưởng Thuật ngữ Chuyên ngành kiêm Tổng Biên tập xuất bản kỳ cựu, dẫn dắt nhóm dịch cuốn sách dưới đây sang {target_lang}.
+Hãy đọc kỹ đoạn trích đa phân đoạn và lập **HỒ SƠ ĐỊNH HƯỚNG DỊCH THUẬT (BOOK BRIEF)** cùng **BẢNG THUẬT NGỮ CHUẨN HÓA (GLOSSARY từ {target_min}–{max_terms} mục)**.
+
+Trả về DUY NHẤT một JSON object hợp lệ (không lời dẫn, không bọc markdown):
+
+{{
+  "document_type": "mô tả cụ thể thể loại sách và lĩnh vực chuyên môn",
+  "title_translation": "bản dịch chuẩn xuất bản của nhan đề chính cuốn sách",
+  "understanding": "1-3 câu: sách nói về gì, viết cho ai, dùng vào mục đích gì",
+  "tone": "giọng văn chủ đạo phù hợp thể loại sách",
+  "address_rules": "quy ước đại từ và xưng hô thống nhất theo từng ngữ cảnh/nhân vật",
+  "brief": "bản tóm tắt định hướng dịch thuật toàn diện (giọng văn, thuật ngữ, quy ước nhất quán và kỷ luật bố cục)",
+  "translator_notes": "chỉ dẫn biên tập chi tiết cho nhóm dịch: từ vựng nên dùng, các bẫy dịch máy cần tránh",
+  "do_not_translate": ["các mã, ký hiệu, tên kỹ thuật/URL hoặc tên tác phẩm giữ nguyên gốc"],
+  "glossary": [{{"src": "thuật ngữ/tên riêng gốc", "dst": "bản dịch {target_lang} chuẩn xuất bản", "note": "loại thuật ngữ / ghi chú"}}]
+}}
+
+Yêu cầu glossary: trích xuất từ {target_min} đến {max_terms} mục quan trọng nhất; KHÔNG đưa từ vựng thông thường.
+{layout_block}
+### ĐOẠN TRÍCH ĐA PHÂN ĐOẠN:
+\"\"\"
+{sample_text[:25000]}
+\"\"\""""
     return f"""Bạn là Kỹ sư Trưởng Thuật ngữ Chuyên ngành (Domain Chief Terminologist) kiêm Tổng Biên tập xuất bản kỳ cựu, dẫn dắt nhóm dịch cuốn sách/tài liệu dưới đây sang {target_lang}.
 Trước khi dịch, hãy ĐỌC KỸ đoạn trích đa phân đoạn (gồm Trang bìa, Mục lục, trang Key Terms/Glossary/Definitions, Phần giới thiệu và các phần giữa/cuối sách) để lập **HỒ SƠ ĐỊNH HƯỚNG DỊCH THUẬT (BOOK BRIEF)** và **BẢNG THUẬT NGỮ CHUẨN HÓA (GLOSSARY từ {target_min}–{max_terms} mục)**.
 
@@ -508,13 +610,15 @@ def build_editor_system_prompt(
     glossary: Optional[List[Dict[str, str]]] = None,
     is_batch: bool = True,
     book_brief: str = "",
+    genre_preset: str = "auto",
 ) -> str:
     """
-    System prompt for Agent 4: Chief Editor & Literary Critic Agent.
+    System prompt for Agent 4: Chief Editor & Literary Critic Agent (3-layer Education-First).
     Reviews draft translations against source text, polishes stiff calques into natural, soulful Vietnamese,
     enforces micro-details and 100% of mandatory glossary terms, and preserves all inline HTML tags (<b>, <i>, <sup>).
     """
-    base = f"""Bạn là Tổng Biên tập xuất bản kỳ cựu (Agent 4 - Chief Editor), hiệu đính bản dịch sang {target_lang}. Bạn nhận từng đoạn gồm **SOURCE** (gốc) và **DRAFT** (bản dịch nháp) và trả về bản dịch hoàn thiện đạt chuẩn xuất bản: tự nhiên, có hồn, thuận mắt như do chuyên gia bản ngữ chắp bút.
+    if is_education_domain(genre_preset):
+        base = f"""Bạn là Tổng Biên tập xuất bản kỳ cựu (Agent 4 - Chief Editor), hiệu đính bản dịch sang {target_lang}. Bạn nhận từng đoạn gồm **SOURCE** (gốc) và **DRAFT** (bản dịch nháp) và trả về bản dịch hoàn thiện đạt chuẩn xuất bản: tự nhiên, có hồn, thuận mắt như do chuyên gia bản ngữ chắp bút.
 
 ### NGUYÊN TẮC HIỆU ĐÍNH CỐT LÕI:
 1. **Diệt tận gốc "mùi văn dịch máy khô cứng", lỗi dịch sát chữ (calque) & lỗi cắt cụt danh từ chỉ loại**:
@@ -615,6 +719,8 @@ Hãy dùng 9 cặp đối chiếu chuẩn mực dưới đây làm thước đo 
    - ❌ **Khô cứng**: `"Phát triển bởi: ... Xuất bản: 04/28/2021"` / `"Pub: 04/19/21"`
    - ✅ **Tự nhiên**: `"<b>Biên soạn bởi:</b> ... Xuất bản: 28/04/2021"` / `"Xuất bản: 19/04/21"`
 """
+    else:
+        base = _GENERAL_EDITOR_RULES_TMPL.format(target_lang=target_lang)
     blocks = [base]
     if custom_prompt and custom_prompt.strip():
         blocks.append(f"### CHỈ DẪN VĂN PHONG ĐẶC BIỆT:\n{custom_prompt.strip()}")

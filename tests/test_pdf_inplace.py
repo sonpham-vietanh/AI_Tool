@@ -519,3 +519,33 @@ def test_build_page_context_map_and_role_hint_with_headings_and_table_captions()
 
 
 
+
+
+def test_render_units_reports_layout_qa_review_pages(tmp_path):
+    _font_or_skip()
+    doc = fitz.open()
+    # Page 1: normal roomy text (no overflow)
+    p1 = doc.new_page(width=400, height=300)
+    p1.insert_text((40, 60), "Short heading", fontname="helv", fontsize=12)
+    # Page 2: tiny narrow cell with an extremely long translation -> heavy shrink / overflow
+    p2 = doc.new_page(width=400, height=300)
+    p2.draw_rect(fitz.Rect(40, 50, 110, 72), color=(0, 0, 0), width=1)
+    p2.insert_text((44, 65), "OK", fontname="helv", fontsize=12)
+
+    units = pi.extract_units(doc)
+    for u in units:
+        if u.page == 0:
+            u.dst = "Tiêu đề ngắn"
+        else:
+            u.dst = (
+                "Đây là một đoạn văn dịch cực kỳ dài bị nhồi vào trong một ô bảng rất hẹp "
+                "để kiểm tra hệ thống báo cáo chế bản PDF Layout QA có phát hiện đúng trang cần soát hay không."
+            )
+    stats = pi.render_units(doc, units)
+    doc.close()
+
+    assert stats["rendered"] == 2
+    assert stats["heavy_shrunk"] >= 1 or stats["overflow"] >= 1
+    assert 2 in stats["review_pages"]
+    assert 1 not in stats["review_pages"]
+    assert any(item["page"] == 2 for item in stats["page_issues"])

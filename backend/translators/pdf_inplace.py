@@ -11,7 +11,7 @@ import re
 import statistics
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import fitz  # PyMuPDF
 
@@ -1236,17 +1236,28 @@ def _choose_size(font: fitz.Font, box: fitz.Rect, text: str, orig: float, lh: Op
     return min_size, tall
 
 
-def render_units(doc: fitz.Document, units: List[Unit], fallback_font: Optional[str] = None) -> Dict[str, int]:
-    stats = {"rendered": 0, "shrunk": 0, "overflow": 0, "skipped": 0}
+def render_units(doc: fitz.Document, units: List[Unit], fallback_font: Optional[str] = None) -> Dict[str, Any]:
+    stats: Dict[str, Any] = {
+        "rendered": 0,
+        "shrunk": 0,
+        "heavy_shrunk": 0,
+        "overflow": 0,
+        "skipped": 0,
+        "review_pages": [],
+        "page_issues": [],
+    }
     by_page: Dict[int, List[Unit]] = {}
     for u in units:
         by_page.setdefault(u.page, []).append(u)
 
-    for pno, page_units in by_page.items():
+    for pno, page_units in sorted(by_page.items()):
         page = doc[pno]
         todo = [u for u in page_units if u.dst.strip() and not u.skip]
         if not todo:
             continue
+        p_shrunk = 0
+        p_heavy = 0
+        p_overflow = 0
         drawn = _drawn_rects(page)
         v_lines, h_lines = _extract_vector_lines(page)
         obstacles = _untouched_obstacles(page, todo)
@@ -1287,6 +1298,10 @@ def render_units(doc: fitz.Document, units: List[Unit], fallback_font: Optional[
                         stats["rendered"] += 1
                         if scale < 0.99:
                             stats["shrunk"] += 1
+                            p_shrunk += 1
+                        if scale < 0.72:
+                            stats["heavy_shrunk"] += 1
+                            p_heavy += 1
                         continue
                 W = max(u.rect.height, min(u.rect.y1 - top, u.rect.height * 1.8))
                 H = u.rect.width + max(0.0, u.size * 0.2)
@@ -1309,6 +1324,10 @@ def render_units(doc: fitz.Document, units: List[Unit], fallback_font: Optional[
                         stats["rendered"] += 1
                         if scale < 0.99:
                             stats["shrunk"] += 1
+                            p_shrunk += 1
+                        if scale < 0.72:
+                            stats["heavy_shrunk"] += 1
+                            p_heavy += 1
                         continue
                 tight = fitz.Rect(box0.x0, box0.y0, box0.x1, min(box0.y1, u.rect.y1 + 0.5))
                 dst_text = _trim_form_underscores(font, tight, clean_dst, u.size, lh, align)
@@ -1317,6 +1336,23 @@ def render_units(doc: fitz.Document, units: List[Unit], fallback_font: Optional[
             stats["rendered"] += 1
             if size < u.size - 0.01:
                 stats["shrunk"] += 1
+                p_shrunk += 1
+            if u.size > 0 and size < u.size * 0.72 - 0.01:
+                stats["heavy_shrunk"] += 1
+                p_heavy += 1
             if box.height > (u.rect.height if u.vertical else box0.height) + 0.5 and size <= max(4.0, u.size * 0.55) + 0.01:
                 stats["overflow"] += 1
+                p_overflow += 1
+        if p_overflow > 0 or p_heavy > 0:
+            page_num_1 = pno + 1
+            stats["review_pages"].append(page_num_1)
+            if len(stats["page_issues"]) < 50:
+                stats["page_issues"].append(
+                    {
+                        "page": page_num_1,
+                        "overflow": p_overflow,
+                        "heavy_shrunk": p_heavy,
+                        "shrunk": p_shrunk,
+                    }
+                )
     return stats

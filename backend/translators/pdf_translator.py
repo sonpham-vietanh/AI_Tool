@@ -568,4 +568,5 @@ async def translate_pdf_file(
         "docx_output": docx_output_path,
         "total_items": total_items,
         "translated_items": translated_items,
+        "layout_qa": stats,
     }

@@ -1198,7 +1198,7 @@ async def search_books(query: str, limit: int = 35) -> list[BookSearchResult]:
         return []
 
     timeout_cfg = httpx.Timeout(10.0, connect=4.5)
-    async with httpx.AsyncClient(headers=DEFAULT_HEADERS, timeout=timeout_cfg, verify=False, follow_redirects=True) as client:
+    async with httpx.AsyncClient(headers=DEFAULT_HEADERS, timeout=timeout_cfg, verify=True, follow_redirects=True) as client:
         try:
             expanded = await asyncio.wait_for(_expand_bilingual_queries(query, client), timeout=5.0)
         except Exception as exc:

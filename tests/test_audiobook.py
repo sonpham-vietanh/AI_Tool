@@ -469,3 +469,17 @@ if conftest.MAIN_IMPORT_ERROR is None:
         }
         picked = m._pick_audiobook_source_path(job)
         assert picked is not None and picked.name == mono.name
+
+
+    def test_cache_endpoints_include_and_clear_tts_cache(api_env):
+        tts_cache = AudioChunkCache(str(api_env / "tts_cache"))
+        tts_cache.set("samplekey123", b"ID3" + b"\x00" * 100, "mp3")
+        with TestClient(m.app, base_url="http://localhost:8088") as c:
+            st = c.get("/api/cache/stats").json()
+            assert st["ok"] is True
+            assert st["tts_cache_stats"]["entries"] == 1
+
+            cl = c.post("/api/cache/clear").json()
+            assert cl["ok"] is True
+            assert cl["removed_tts_entries"] == 1
+            assert cl["tts_cache_stats"]["entries"] == 0

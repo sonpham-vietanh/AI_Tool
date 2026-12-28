@@ -86,6 +86,30 @@ class AudioChunkCache:
             except Exception:
                 pass
 
+    def get_stats(self) -> dict:
+        files = [
+            p
+            for p in self.cache_dir.glob("*")
+            if p.is_file() and p.suffix.lower() in (".mp3", ".wav")
+        ]
+        total_bytes = sum(p.stat().st_size for p in files)
+        return {
+            "entries": len(files),
+            "size_kb": round(total_bytes / 1024.0, 2),
+            "cache_dir": str(self.cache_dir),
+        }
+
+    def clear(self) -> int:
+        removed = 0
+        for p in self.cache_dir.glob("*"):
+            if p.is_file() and p.suffix.lower() in (".mp3", ".wav", ".tmp"):
+                try:
+                    p.unlink()
+                    removed += 1
+                except OSError:
+                    continue
+        return removed
+
 
 def _rate_to_edge_percent(rate: float) -> str:
     pct = int(round((float(rate) - 1.0) * 100))

@@ -286,12 +286,17 @@ _COMMON_EN_TERMS_LEAK_RE = re.compile(
 )
 
 
-def _has_en_term_leak(src: str, dst: str) -> bool:
-    """Detects common English pedagogical/document terms leaked untranslated into Vietnamese output."""
+def _has_en_term_leak(src: str, dst: str, genre_preset: str = "auto") -> bool:
+    """Detects common English pedagogical/document terms leaked untranslated into Vietnamese output.
+    Relaxes technical false-positives (Data, Form, Tools, Action...) only when `genre_preset == 'tech'`.
+    """
     if not src or not dst:
         return False
     d_strip = dst.strip()
     if d_strip.startswith("VI(") and d_strip.endswith(")"):
+        return False
+    preset = (genre_preset or "auto").strip().lower()
+    if preset == "tech":
         return False
     # Strip URLs before checking
     cleaned = re.sub(r"https?://\S+|www\.\S+|__URL_\d+__", "", d_strip)
@@ -342,6 +347,7 @@ def _should_invoke_editor(
     src: str,
     draft: str,
     glossary: Optional[List[Dict[str, str]]] = None,
+    genre_preset: str = "auto",
 ) -> bool:
     """
     Determines whether a draft segment needs Agent 4 (Editor) refinement:
@@ -359,7 +365,7 @@ def _should_invoke_editor(
         return True
 
     # 1b. Common English pedagogical/heading term leak check
-    if _has_en_term_leak(src, draft):
+    if _has_en_term_leak(src, draft, genre_preset=genre_preset):
         return True
 
     # 2. Common Vietnamese calques check
@@ -483,7 +489,9 @@ class TranslationLLMClient:
         try:
             if _is_llm_refusal(src, dst):
                 return True
-            if (self.config.target_lang_code or "vi").startswith("vi") and _has_en_term_leak(src, dst):
+            if (self.config.target_lang_code or "vi").startswith("vi") and _has_en_term_leak(
+                src, dst, genre_preset=self.config.genre_preset
+            ):
                 return True
             return looks_untranslated(src, dst, self.config.target_lang_code or "vi")
         except Exception:  # a diagnostic must never break translation
@@ -507,13 +515,14 @@ class TranslationLLMClient:
         )
         return f"{CACHE_SCHEMA_VERSION}|" + ";".join(pairs)
 
-    @staticmethod
     def _should_invoke_editor(
+        self,
         src: str,
         draft: str,
         glossary: Optional[List[Dict[str, str]]] = None,
     ) -> bool:
-        return _should_invoke_editor(src, draft, glossary)
+        preset = getattr(getattr(self, "config", None), "genre_preset", "auto")
+        return _should_invoke_editor(src, draft, glossary, genre_preset=preset)
 
     def _reserve_retries(self, wanted: int) -> int:
         """How many retries we may still spend: <= 25% of segments seen (min 4) and <= 200 overall."""
@@ -568,6 +577,7 @@ class TranslationLLMClient:
                     context=ctx,
                     book_brief=self.book_brief,
                     is_batch=False,
+                    genre_preset=self.config.genre_preset,
                 )
                 async with self.semaphore:
                     out = await self._call_llm_with_rotation(sys_prompt, src, model_override=model_override)
@@ -616,6 +626,7 @@ class TranslationLLMClient:
                 glossary=matched_glossary,
                 book_brief=self.book_brief,
                 is_batch=True,
+                genre_preset=self.config.genre_preset,
             )
             user_prompt = build_editor_batch_user_prompt(sources, drafts)
             raw_edited = await self._call_llm_with_rotation(
@@ -1537,6 +1548,7 @@ class TranslationLLMClient:
                         context=context,
                         book_brief=self.book_brief,
                         is_batch=False,
+                        genre_preset=self.config.genre_preset,
                     )
                     translated = await self._call_llm_with_rotation(
                         sys_prompt, text, model_override=tr_model_override
@@ -1721,6 +1733,7 @@ class TranslationLLMClient:
             glossary=matched_glossary,
             book_brief=self.book_brief,
             is_batch=False,
+            genre_preset=self.config.genre_preset,
         )
         user_prompt = (
             f"[SOURCE]: {src_text.strip()}\n"
@@ -1840,6 +1853,7 @@ class TranslationLLMClient:
                         book_brief=self.book_brief,
                         is_batch=True,
                         term_candidates=term_candidates,
+                        genre_preset=self.config.genre_preset,
                     )
                     raw_translated = await self._call_llm_with_rotation(
                         sys_prompt, batch_user_prompt, model_override=tr_model_override
@@ -1968,6 +1982,7 @@ class TranslationLLMClient:
                     sample_text=sample_text,
                     target_lang=self.config.target_lang,
                     max_terms=max_terms,
+                    genre_preset=self.config.genre_preset,
                 )
                 async with self.semaphore:
                     raw_json = await self._call_llm_with_rotation(
@@ -2044,7 +2059,11 @@ class TranslationLLMClient:
                 "Chỉ trả về một JSON object hợp lệ."
             )
             user_prompt = build_book_profile_prompt(
-                sample_text, self.config.target_lang, max_terms, layout_hint
+                sample_text,
+                self.config.target_lang,
+                max_terms,
+                layout_hint,
+                genre_preset=self.config.genre_preset,
             )
             async with self.semaphore:
                 raw = await self._call_llm_with_rotation(
