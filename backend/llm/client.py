@@ -103,6 +103,16 @@ class LLMConfig(BaseModel):
     # Term memory: model báo lại bản dịch của tên riêng/thuật ngữ MỚI ngay trong lượt dịch batch
     # (không tốn thêm lượt gọi) và tiêm vào glossary của các batch sau để nhất quán.
     learn_terms: bool = Field(default=True)
+    # Audiobook (TTS) settings
+    auto_audiobook: bool = Field(default=False)
+    tts_provider: str = Field(default="edge")
+    tts_voice: str = Field(default="vi-VN-HoaiMyNeural")
+    tts_model: str = Field(default="")
+    tts_api_key: str = Field(default="")
+    tts_base_url: str = Field(default="")
+    tts_rate: float = Field(default=1.0, ge=0.6, le=1.6)
+    tts_clean_script: bool = Field(default=True)
+    tts_strip_citations: bool = Field(default=False)
 
     @field_validator("api_keys", "gemini_api_keys", mode="before")
     @classmethod

@@ -16,6 +16,7 @@ backend/storage/*.db-wal
 backend/storage/downloads/
 backend/storage/outputs/
 backend/storage/uploads/
+backend/storage/tts_cache/
 
 # OS & Editor files
 .DS_Store

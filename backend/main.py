@@ -15,11 +15,20 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError
 
 from . import jobs_store
+from .audiobook import (
+    AudiobookConfig,
+    AudioChunkCache,
+    PROVIDER_INFO as TTS_PROVIDER_INFO,
+    VOICE_CATALOG as TTS_VOICE_CATALOG,
+    build_audiobook,
+    ffmpeg_available,
+    synthesize_sample,
+)
 from .llm import LLMConfig, TranslationLLMClient, default_cache
 from .search import (
     BookSearchResult,
@@ -101,6 +110,9 @@ def _load_saved_settings() -> LLMConfig:
         auto_glossary=True,
         enable_editor_agent=(os.environ.get("BTH_DISABLE_EDITOR") != "1"),
         editor_selective=True,
+        tts_provider=(os.environ.get("BTH_TTS_PROVIDER") or "edge").strip().lower(),
+        tts_voice=(os.environ.get("BTH_TTS_VOICE") or "vi-VN-HoaiMyNeural").strip(),
+        tts_api_key=(os.environ.get("BTH_TTS_API_KEY") or "").strip(),
     )
 
 
@@ -121,6 +133,8 @@ JOBS: Dict[str, Dict[str, Any]] = {}
 JOB_CANCEL_EVENTS: Dict[str, asyncio.Event] = {}
 JOB_GLOSSARY_EVENTS: Dict[str, asyncio.Event] = {}
 JOB_TASKS: Dict[str, asyncio.Task] = {}
+AUDIOBOOK_TASKS: Dict[str, asyncio.Task] = {}
+AUDIOBOOK_CANCEL_EVENTS: Dict[str, asyncio.Event] = {}
 
 # ---------------------------------------------------------------------------
 # Job persistence (SQLite) — survives restarts / uvicorn --reload
@@ -143,6 +157,8 @@ def _slim_job_for_storage(job: Dict[str, Any]) -> Dict[str, Any]:
         for secret in ("api_keys", "gemini_api_keys"):
             if secret in cfg:
                 cfg[secret] = []
+        if "tts_api_key" in cfg:
+            cfg["tts_api_key"] = ""
         slim["config_dump"] = cfg
     return slim
 
@@ -180,6 +196,14 @@ def _restore_jobs_from_store() -> None:
                 "Máy chủ đã khởi động lại khi tiến trình đang chạy. "
                 "Bấm 'Tiếp tục' (resume) để chạy tiếp — các đoạn đã dịch được lấy từ bộ nhớ đệm."
             )
+            try:
+                jobs_store.save_job(job)
+            except Exception:
+                pass
+        ab = job.get("audiobook")
+        if isinstance(ab, dict) and ab.get("status") in ("queued", "extracting", "synthesizing", "packaging"):
+            ab["status"] = "interrupted"
+            ab["message"] = "Quá trình tạo sách nói bị gián đoạn khi máy chủ khởi động lại. Bấm 'Tạo sách nói' để chạy tiếp (các đoạn đã đọc được lấy từ bộ nhớ đệm)."
             try:
                 jobs_store.save_job(job)
             except Exception:
@@ -224,7 +248,21 @@ def _mask_key(key: str) -> str:
 def _mask_settings(data: Dict[str, Any]) -> Dict[str, Any]:
     for field in ("api_keys", "gemini_api_keys"):
         data[field] = [_mask_key(k) for k in data.get(field) or []]
+    if data.get("tts_api_key"):
+        data["tts_api_key"] = _mask_key(str(data["tts_api_key"]))
     return data
+
+
+def _unmask_single_key(incoming: Any, existing: str) -> str:
+    val = str(incoming or "").strip()
+    if not val:
+        return ""
+    if val.startswith(MASK_PREFIX):
+        tail = val[len(MASK_PREFIX):]
+        if existing and existing.endswith(tail):
+            return existing
+        return ""
+    return val
 
 
 def _unmask_keys(incoming: Any, existing: List[str]) -> Any:
@@ -251,6 +289,7 @@ def _public_config_dump(cfg: LLMConfig) -> Dict[str, Any]:
     data = cfg.model_dump()
     data["api_keys"] = []
     data["gemini_api_keys"] = []
+    data["tts_api_key"] = ""
     return data
 
 
@@ -325,6 +364,12 @@ def _cfg_from_job(job: Dict[str, Any], **updates: Any) -> LLMConfig:
     for field in ("api_keys", "gemini_api_keys"):
         if not data.get(field):
             data[field] = list(getattr(GLOBAL_SETTINGS, field))
+    if not data.get("tts_api_key"):
+        data["tts_api_key"] = str(getattr(GLOBAL_SETTINGS, "tts_api_key", "") or "")
+    if not data.get("tts_base_url") and data.get("tts_provider") == getattr(GLOBAL_SETTINGS, "tts_provider", "edge"):
+        data["tts_base_url"] = str(getattr(GLOBAL_SETTINGS, "tts_base_url", "") or "")
+    if not data.get("tts_model") and data.get("tts_provider") == getattr(GLOBAL_SETTINGS, "tts_provider", "edge"):
+        data["tts_model"] = str(getattr(GLOBAL_SETTINGS, "tts_model", "") or "")
     data.update(updates)
     return LLMConfig(**data)
 
@@ -339,6 +384,10 @@ def _merge_job_config(override: Optional[Dict[str, Any]]) -> LLMConfig:
         for field in ("api_keys", "gemini_api_keys"):
             if field in override:
                 override[field] = _unmask_keys(override[field], base_dict.get(field) or [])
+        if "tts_api_key" in override:
+            override["tts_api_key"] = _unmask_single_key(
+                override["tts_api_key"], str(base_dict.get("tts_api_key") or "")
+            )
         for k, v in override.items():
             if v is not None and k in base_dict:
                 base_dict[k] = v
@@ -442,6 +491,8 @@ def _create_job_record(
         "agent_logs": [],
         "outputs": {},  # {"primary": "/api/download/...", "bilingual": "...", "docx": "..."}
         "output_files": {},  # filename labels
+        "auto_audiobook": bool(config.auto_audiobook),
+        "audiobook": None,
         "book_meta": None,
         "brief": "",
         "created_at": now,
@@ -912,6 +963,9 @@ async def _execute_translation_pipeline(
             bi_path = res.get("bilingual_pdf")
             docx_path = res.get("docx_output")
 
+            if mono_path and Path(mono_path).exists():
+                job["output_files"]["mono"] = Path(mono_path).name
+
             if primary_path and Path(primary_path).exists():
                 fn = Path(primary_path).name
                 outputs_map["primary"] = f"/api/download/{fn}"
@@ -977,6 +1031,50 @@ async def _execute_translation_pipeline(
                 logger.warning("Could not convert TXT/MD to DOCX: %s", docx_exc)
 
         job["outputs"] = outputs_map
+
+        # Optional: Automatic Audiobook Synthesis right after translation finishes
+        if config.auto_audiobook and not cancel_event.is_set():
+            job["stage"] = 5
+            job["active_agent"] = 5
+            job["status"] = "packaging"
+            job["progress"] = 97.0
+            job["message"] = (
+                f"[Sách nói · TTS] Đang tự động thu âm sách nói ({config.tts_provider}/{config.tts_voice})..."
+            )
+            _persist_job(job, force=True)
+            ab_cfg = _build_audiobook_config_from_llm(config)
+            try:
+                await _run_audiobook_for_job(job_id, ab_cfg, cancel_event=cancel_event)
+            except asyncio.CancelledError:
+                raise
+            except Exception as ab_exc:
+                logger.warning("Auto-audiobook failed for job %s (translation preserved): %s", job_id, ab_exc)
+                job["audiobook"] = {
+                    "status": "failed",
+                    "provider": ab_cfg.provider,
+                    "voice": ab_cfg.effective_voice(),
+                    "rate": ab_cfg.rate,
+                    "progress": 0.0,
+                    "error": str(ab_exc),
+                    "message": f"Tạo sách nói thất bại (bản dịch chữ vẫn an toàn): {ab_exc}",
+                    "ffmpeg_available": ffmpeg_available(),
+                    "chapters": [],
+                    "outputs": {},
+                    "output_files": {},
+                }
+                _append_agent_log(
+                    job,
+                    5,
+                    "Agent 5 · Sách Nói (TTS)",
+                    f"Không thể tạo sách nói tự động: {ab_exc}",
+                    ab_cfg.effective_voice(),
+                )
+
+        if cancel_event.is_set():
+            job["status"] = "cancelled"
+            job["message"] = "Đã dừng tiến trình theo yêu cầu."
+            return
+
         job["progress"] = 100.0
         job["eta_seconds"] = 0
         job["status"] = "completed"
@@ -1044,11 +1142,11 @@ async def _flush_jobs_on_shutdown() -> None:
     task = getattr(app.state, "job_persister", None)
     if task:
         task.cancel()
-    for t in list(JOB_TASKS.values()):
+    for t in list(JOB_TASKS.values()) + list(AUDIOBOOK_TASKS.values()):
         if not t.done():
             t.cancel()
     # Let cancelled pipelines mark themselves 'interrupted' and persist.
-    pending = [t for t in JOB_TASKS.values()]
+    pending = [t for t in list(JOB_TASKS.values()) + list(AUDIOBOOK_TASKS.values())]
     if pending:
         await asyncio.gather(*pending, return_exceptions=True)
     for job in list(JOBS.values()):
@@ -1070,8 +1168,8 @@ AUTH_PASSWORD = os.environ.get("BTH_AUTH_PASSWORD", "")
 PUBLIC_EXEMPT_PATHS = ("/api/ping",)
 # Cố ý tắt đăng nhập khi mở ra ngoài (ai có link đều dùng được app). Khi đó cấu hình key/URL bị KHÓA.
 DISABLE_AUTH = os.environ.get("BTH_DISABLE_AUTH", "").strip().lower() in ("1", "true", "yes")
-# Các trường cho phép đổi key/endpoint LLM: nếu cho khách ẩn danh đổi, họ chuyển key sang server của họ.
-LOCKED_CONFIG_FIELDS = ("api_keys", "gemini_api_keys", "base_url", "gemini_base_url")
+# Các trường cho phép đổi key/endpoint LLM & TTS: nếu cho khách ẩn danh đổi, họ chuyển key sang server của họ.
+LOCKED_CONFIG_FIELDS = ("api_keys", "gemini_api_keys", "base_url", "gemini_base_url", "tts_api_key", "tts_base_url")
 
 if (ALLOWED_HOSTS or ALLOW_ANY_HOST) and not AUTH_PASSWORD and not DISABLE_AUTH:
     raise RuntimeError(
@@ -1510,10 +1608,17 @@ async def api_delete_job(job_id: str) -> Dict[str, Any]:
     task = JOB_TASKS.get(job_id)
     if task and not task.done():
         raise HTTPException(status_code=409, detail="Tiến trình vẫn đang chạy.")
+    ab_task = AUDIOBOOK_TASKS.get(job_id)
+    if ab_task and not ab_task.done():
+        raise HTTPException(status_code=409, detail="Tiến trình tạo sách nói đang chạy, hãy dừng trước khi xóa.")
 
     removed_files: List[str] = []
     outputs_root = OUTPUTS_DIR.resolve()
-    for fname in list((job.get("output_files") or {}).values()):
+    all_output_names = list((job.get("output_files") or {}).values())
+    ab_data = job.get("audiobook")
+    if isinstance(ab_data, dict):
+        all_output_names.extend(list((ab_data.get("output_files") or {}).values()))
+    for fname in all_output_names:
         try:
             target = (OUTPUTS_DIR / str(fname)).resolve()
             if target.parent == outputs_root and target.is_file():
@@ -1521,11 +1626,19 @@ async def api_delete_job(job_id: str) -> Dict[str, Any]:
                 removed_files.append(target.name)
         except Exception as exc:
             logger.warning("Could not remove output %s: %s", fname, exc)
+    try:
+        ab_dir = (OUTPUTS_DIR / "audiobooks" / job_id).resolve()
+        if ab_dir.parent == (outputs_root / "audiobooks") and ab_dir.is_dir():
+            shutil.rmtree(ab_dir, ignore_errors=True)
+    except Exception as exc:
+        logger.warning("Could not remove audiobook dir for %s: %s", job_id, exc)
 
     JOBS.pop(job_id, None)
     JOB_TASKS.pop(job_id, None)
     JOB_CANCEL_EVENTS.pop(job_id, None)
     JOB_GLOSSARY_EVENTS.pop(job_id, None)
+    AUDIOBOOK_TASKS.pop(job_id, None)
+    AUDIOBOOK_CANCEL_EVENTS.pop(job_id, None)
     _JOB_LAST_SAVE.pop(job_id, None)
     _JOB_LAST_STATUS.pop(job_id, None)
     try:
@@ -1850,6 +1963,410 @@ async def api_quick_translate(req: QuickTranslateRequest) -> Dict[str, Any]:
         "editor_model": cfg.agent_editor_model or cfg.model if cfg.enable_editor_agent else None,
         "elapsed_seconds": elapsed_s,
     }
+
+
+# ============================================================================
+# AUDIOBOOK (SÁCH NÓI) ENGINE & ENDPOINTS
+# ============================================================================
+
+
+def _build_audiobook_config_from_llm(
+    cfg: LLMConfig, override: Optional[Dict[str, Any]] = None
+) -> AudiobookConfig:
+    data: Dict[str, Any] = {
+        "provider": cfg.tts_provider or "edge",
+        "voice": cfg.tts_voice or "vi-VN-HoaiMyNeural",
+        "model": cfg.tts_model or "",
+        "api_key": cfg.tts_api_key or "",
+        "base_url": cfg.tts_base_url or "",
+        "rate": cfg.tts_rate or 1.0,
+        "target_lang_code": cfg.target_lang_code or "vi",
+        "clean_script": cfg.tts_clean_script,
+        "strip_citations": cfg.tts_strip_citations,
+    }
+    if override and isinstance(override, dict):
+        ov = dict(override)
+        if _settings_locked():
+            ov.pop("api_key", None)
+            ov.pop("base_url", None)
+        if "api_key" in ov:
+            ov["api_key"] = _unmask_single_key(
+                ov["api_key"], str(GLOBAL_SETTINGS.tts_api_key or "")
+            )
+        # If switching to a different TTS provider without explicit model/base_url/voice,
+        # clear stale fields from the previous provider so the new provider uses its own defaults.
+        new_prov = str(ov.get("provider") or "").strip().lower()
+        old_prov = str(data.get("provider") or "edge").strip().lower()
+        if new_prov and new_prov != old_prov:
+            if not ov.get("model"):
+                data["model"] = ""
+            if not ov.get("base_url"):
+                data["base_url"] = ""
+            if not ov.get("voice"):
+                data["voice"] = ""
+        for k in (
+            "provider",
+            "voice",
+            "model",
+            "api_key",
+            "base_url",
+            "rate",
+            "pitch",
+            "target_lang_code",
+            "clean_script",
+            "strip_citations",
+            "announce_chapters",
+            "export_m4b",
+            "export_chapter_zip",
+            "concurrency",
+            "style_instruction",
+        ):
+            if k in ov and ov[k] is not None:
+                data[k] = ov[k]
+    return AudiobookConfig(**data)
+
+
+def _pick_audiobook_source_path(job: Dict[str, Any]) -> Optional[Path]:
+    """Select the cleanest target-language-only translated file for audiobook narration."""
+    out_files = job.get("output_files") or {}
+    candidates: List[str] = []
+    mono_fn = out_files.get("mono")
+    primary_fn = out_files.get("primary")
+    docx_fn = out_files.get("docx")
+    bi_fn = out_files.get("bilingual")
+    # Prefer dedicated mono (target-language-only) output when present (critical for bilingual PDFs)
+    if mono_fn:
+        candidates.append(mono_fn)
+    if job.get("bilingual") and str(job.get("format") or "").lower() == "pdf" and docx_fn:
+        candidates.extend([docx_fn, primary_fn, bi_fn])
+    else:
+        candidates.extend([primary_fn, docx_fn, bi_fn])
+
+    outputs_root = OUTPUTS_DIR.resolve()
+    for fn in candidates:
+        if not fn:
+            continue
+        p = (OUTPUTS_DIR / Path(str(fn)).name).resolve()
+        if p.parent == outputs_root and p.is_file():
+            return p
+    return None
+
+
+async def _run_audiobook_for_job(
+    job_id: str,
+    ab_cfg: AudiobookConfig,
+    *,
+    cancel_event: Optional[asyncio.Event] = None,
+) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise RuntimeError("Không tìm thấy tiến trình dịch.")
+
+    src_path = _pick_audiobook_source_path(job)
+    if not src_path:
+        raise RuntimeError(
+            "Không tìm thấy file bản dịch đã xuất để tạo sách nói. Hãy dịch hoàn tất trước."
+        )
+
+    slug = _sanitize_slug(job.get("title") or "book")
+    lang_tag = (job.get("target_lang_code") or ab_cfg.target_lang_code or "vi").lower()
+    cover_source = job.get("input_file_path") if job.get("input_file_path") and Path(str(job["input_file_path"])).is_file() else str(src_path)
+
+    ab_state: Dict[str, Any] = {
+        "status": "extracting",
+        "provider": ab_cfg.provider,
+        "model": ab_cfg.effective_model(),
+        "voice": ab_cfg.effective_voice(),
+        "rate": ab_cfg.rate,
+        "clean_script": ab_cfg.clean_script,
+        "strip_citations": ab_cfg.strip_citations,
+        "progress": 0.0,
+        "done_chunks": 0,
+        "total_chunks": 0,
+        "chapters_done": 0,
+        "total_chapters": 0,
+        "current_chapter": "",
+        "eta_seconds": None,
+        "total_duration_sec": 0.0,
+        "ffmpeg_available": ffmpeg_available(),
+        "chapters": [],
+        "outputs": {},
+        "output_files": {},
+        "error": None,
+        "started_at": time.time(),
+        "finished_at": None,
+        "message": "Đang khởi tạo tiến trình tạo sách nói...",
+    }
+    job["audiobook"] = ab_state
+    _append_agent_log(
+        job,
+        5,
+        "Agent 5 · Sách Nói (TTS)",
+        f"Bắt đầu tạo sách nói ({ab_cfg.provider} · {ab_cfg.effective_voice()} · {ab_cfg.rate}x)",
+        ab_cfg.effective_model(),
+    )
+    _persist_job(job, force=True)
+
+    def on_progress(payload: Dict[str, Any]) -> None:
+        ab_state.update(payload)
+        _persist_job(job)
+
+    tts_cache = AudioChunkCache(str(STORAGE_DIR / "tts_cache"))
+    fallback_openai_key = (GLOBAL_SETTINGS.api_keys[0] if GLOBAL_SETTINGS.api_keys else "")
+    fallback_openai_base = str(GLOBAL_SETTINGS.base_url or "")
+    fallback_gemini_key = (
+        GLOBAL_SETTINGS.gemini_api_keys[0] if GLOBAL_SETTINGS.gemini_api_keys else ""
+    )
+    fallback_gemini_base = str(GLOBAL_SETTINGS.gemini_base_url or "")
+
+    try:
+        res = await build_audiobook(
+            input_path=str(src_path),
+            outputs_dir=str(OUTPUTS_DIR),
+            job_id=job_id,
+            book_title=str(job.get("title") or "Audiobook"),
+            slug=slug,
+            lang_tag=lang_tag,
+            config=ab_cfg,
+            cover_source_path=cover_source,
+            cache=tts_cache,
+            fallback_openai_key=fallback_openai_key,
+            fallback_openai_base_url=fallback_openai_base,
+            fallback_gemini_key=fallback_gemini_key,
+            fallback_gemini_base_url=fallback_gemini_base,
+            progress_cb=on_progress,
+            cancel_event=cancel_event,
+        )
+        if res.get("status") == "cancelled" or (cancel_event and cancel_event.is_set()):
+            ab_state["status"] = "cancelled"
+            ab_state["finished_at"] = time.time()
+            ab_state["message"] = "Đã dừng quá trình tạo sách nói theo yêu cầu."
+            _persist_job(job, force=True)
+            return ab_state
+
+        ab_state.update(res)
+        ab_state["finished_at"] = time.time()
+        # Expose audiobook links in job["outputs"] too for convenience
+        outputs_map = job.setdefault("outputs", {})
+        for k_src, k_dst in (
+            ("mp3", "audiobook_mp3"),
+            ("m4b", "audiobook_m4b"),
+            ("chapters_zip", "audiobook_zip"),
+        ):
+            if res.get("outputs", {}).get(k_src):
+                outputs_map[k_dst] = res["outputs"][k_src]
+        _append_agent_log(
+            job,
+            5,
+            "Agent 5 · Sách Nói (TTS)",
+            ab_state.get("message") or "Đã xuất bản sách nói hoàn tất!",
+            ab_cfg.effective_voice(),
+        )
+        _persist_job(job, force=True)
+        return ab_state
+    except asyncio.CancelledError:
+        if cancel_event and cancel_event.is_set():
+            ab_state["status"] = "cancelled"
+            ab_state["message"] = "Đã dừng tạo sách nói theo yêu cầu."
+        else:
+            ab_state["status"] = "interrupted"
+            ab_state["message"] = "Quá trình tạo sách nói bị gián đoạn — bấm Tạo lại để tiếp tục từ cache."
+        ab_state["finished_at"] = time.time()
+        _persist_job(job, force=True)
+        raise
+    except Exception as exc:
+        logger.exception("Audiobook generation failed for job %s: %s", job_id, exc)
+        ab_state["status"] = "failed"
+        ab_state["error"] = str(exc)
+        ab_state["finished_at"] = time.time()
+        ab_state["message"] = f"Lỗi tạo sách nói: {exc}"
+        _append_agent_log(
+            job,
+            5,
+            "Agent 5 · Sách Nói (TTS)",
+            f"Lỗi tạo sách nói: {exc}",
+            ab_cfg.effective_voice(),
+        )
+        _persist_job(job, force=True)
+        raise
+
+
+class AudiobookRequest(BaseModel):
+    provider: Optional[str] = None
+    voice: Optional[str] = None
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+    rate: Optional[float] = None
+    pitch: Optional[str] = None
+    target_lang_code: Optional[str] = None
+    clean_script: Optional[bool] = None
+    strip_citations: Optional[bool] = None
+    announce_chapters: Optional[bool] = None
+    export_m4b: Optional[bool] = None
+    export_chapter_zip: Optional[bool] = None
+    concurrency: Optional[int] = None
+
+
+class AudiobookPreviewRequest(BaseModel):
+    provider: Optional[str] = None
+    voice: Optional[str] = None
+    model: Optional[str] = None
+    api_key: Optional[str] = None
+    base_url: Optional[str] = None
+    rate: Optional[float] = None
+    target_lang_code: Optional[str] = None
+    text: Optional[str] = None
+
+
+@app.get("/api/audiobook/voices")
+async def api_audiobook_voices() -> Dict[str, Any]:
+    return {
+        "ok": True,
+        "providers": TTS_PROVIDER_INFO,
+        "voices": TTS_VOICE_CATALOG,
+        "ffmpeg_available": ffmpeg_available(),
+    }
+
+
+@app.post("/api/audiobook/preview")
+async def api_audiobook_preview(req: Optional[AudiobookPreviewRequest] = None) -> Response:
+    ov = req.model_dump(exclude_none=True) if req else {}
+    sample_text = ov.pop("text", "")
+    ab_cfg = _build_audiobook_config_from_llm(GLOBAL_SETTINGS, ov)
+    try:
+        audio_bytes, audio_ext = await synthesize_sample(
+            ab_cfg,
+            sample_text=sample_text,
+            fallback_openai_key=(GLOBAL_SETTINGS.api_keys[0] if GLOBAL_SETTINGS.api_keys else ""),
+            fallback_openai_base_url=str(GLOBAL_SETTINGS.base_url or ""),
+            fallback_gemini_key=(
+                GLOBAL_SETTINGS.gemini_api_keys[0] if GLOBAL_SETTINGS.gemini_api_keys else ""
+            ),
+            fallback_gemini_base_url=str(GLOBAL_SETTINGS.gemini_base_url or ""),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    media_type = "audio/wav" if audio_ext == "wav" else "audio/mpeg"
+    return Response(content=audio_bytes, media_type=media_type)
+
+
+@app.post("/api/jobs/{job_id}/audiobook")
+async def api_start_job_audiobook(
+    job_id: str, req: Optional[AudiobookRequest] = None
+) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình dịch này.")
+    if job.get("status") != "completed":
+        raise HTTPException(
+            status_code=409,
+            detail="Chỉ có thể tạo sách nói sau khi tiến trình dịch đã hoàn tất.",
+        )
+    existing_task = AUDIOBOOK_TASKS.get(job_id)
+    if existing_task and not existing_task.done():
+        raise HTTPException(
+            status_code=409,
+            detail="Tiến trình tạo sách nói cho cuốn sách này đang chạy.",
+        )
+    if not _pick_audiobook_source_path(job):
+        raise HTTPException(
+            status_code=400,
+            detail="Không tìm thấy file bản dịch đã xuất để tạo sách nói.",
+        )
+
+    cfg = _cfg_from_job(job)
+    ov = req.model_dump(exclude_none=True) if req else {}
+    ab_cfg = _build_audiobook_config_from_llm(cfg, ov)
+
+    cancel_ev = asyncio.Event()
+    AUDIOBOOK_CANCEL_EVENTS[job_id] = cancel_ev
+
+    async def _runner() -> None:
+        try:
+            await _run_audiobook_for_job(job_id, ab_cfg, cancel_event=cancel_ev)
+        except asyncio.CancelledError:
+            pass
+        except Exception:
+            pass
+
+    job["audiobook"] = {
+        "status": "queued",
+        "provider": ab_cfg.provider,
+        "model": ab_cfg.effective_model(),
+        "voice": ab_cfg.effective_voice(),
+        "rate": ab_cfg.rate,
+        "clean_script": ab_cfg.clean_script,
+        "strip_citations": ab_cfg.strip_citations,
+        "progress": 0.0,
+        "done_chunks": 0,
+        "total_chunks": 0,
+        "chapters_done": 0,
+        "total_chapters": 0,
+        "current_chapter": "",
+        "total_duration_sec": 0.0,
+        "ffmpeg_available": ffmpeg_available(),
+        "chapters": [],
+        "outputs": {},
+        "output_files": {},
+        "error": None,
+        "message": "Đang xếp hàng tạo sách nói...",
+    }
+    _persist_job(job, force=True)
+    AUDIOBOOK_TASKS[job_id] = asyncio.create_task(_runner())
+    return {"ok": True, "job_id": job_id, "audiobook": job["audiobook"]}
+
+
+@app.post("/api/jobs/{job_id}/audiobook/cancel")
+async def api_cancel_job_audiobook(job_id: str) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình dịch này.")
+    ev = AUDIOBOOK_CANCEL_EVENTS.get(job_id)
+    if ev:
+        ev.set()
+    task = AUDIOBOOK_TASKS.get(job_id)
+    if task and not task.done():
+        task.cancel()
+    ab = job.get("audiobook")
+    if isinstance(ab, dict) and ab.get("status") not in ("completed", "failed", "cancelled"):
+        ab["status"] = "cancelled"
+        ab["finished_at"] = time.time()
+        ab["message"] = "Đã dừng quá trình tạo sách nói theo yêu cầu."
+        _persist_job(job, force=True)
+    return {"ok": True, "audiobook": job.get("audiobook")}
+
+
+@app.get("/api/audio/{job_id}/full")
+async def api_stream_audiobook_full(job_id: str) -> FileResponse:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
+    ab = job.get("audiobook") or {}
+    mp3_fn = (ab.get("output_files") or {}).get("mp3")
+    if not mp3_fn:
+        raise HTTPException(status_code=404, detail="Chưa có file sách nói đầy đủ.")
+    safe_path = (OUTPUTS_DIR / Path(str(mp3_fn)).name).resolve()
+    if safe_path.parent != OUTPUTS_DIR.resolve() or not safe_path.is_file():
+        raise HTTPException(status_code=404, detail="File sách nói không tồn tại.")
+    return FileResponse(path=str(safe_path), media_type="audio/mpeg")
+
+
+@app.get("/api/audio/{job_id}/chapter/{chapter_index}")
+async def api_stream_audiobook_chapter(job_id: str, chapter_index: int) -> FileResponse:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
+    ab = job.get("audiobook") or {}
+    chapters = ab.get("chapters") or []
+    match = next((c for c in chapters if int(c.get("index") or 0) == chapter_index), None)
+    if not match or not match.get("filename"):
+        raise HTTPException(status_code=404, detail="Không tìm thấy chương sách nói này.")
+    chapters_root = (OUTPUTS_DIR / "audiobooks" / Path(job_id).name / "chapters").resolve()
+    target = (chapters_root / Path(str(match["filename"])).name).resolve()
+    if target.parent != chapters_root or not target.is_file():
+        raise HTTPException(status_code=404, detail="File âm thanh chương không tồn tại.")
+    return FileResponse(path=str(target), media_type="audio/mpeg")
 
 
 @app.get("/api/cache/stats")

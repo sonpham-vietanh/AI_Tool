@@ -503,6 +503,10 @@
                   <input type="checkbox" id="pauseForGlossaryCheckbox" />
                   <span>Duyệt Từ điển Agent 2 trước khi dịch</span>
                 </label>
+                <label class="check-label" title="Sau khi dịch xong, hệ thống tự động thu âm xuất bản Sách nói (MP3, M4B có mục lục chương & ZIP từng chương)">
+                  <input type="checkbox" id="autoAudiobookCheckbox" />
+                  <span>🎧 Tự động tạo Sách nói sau khi dịch</span>
+                </label>
               </div>
             </div>
           </div>
@@ -651,6 +655,18 @@
                 <a id="btnDownloadDocx" href="#" target="_blank" class="btn btn-outline-sm">
                   📄 Bản Word (.DOCX)
                 </a>
+                <a id="btnDownloadAudioMp3" href="#" target="_blank" class="btn btn-success btn-sm hidden">
+                  🎧 Sách nói (.MP3)
+                </a>
+                <a id="btnDownloadAudioM4b" href="#" target="_blank" class="btn btn-secondary btn-sm hidden">
+                  📚 Audiobook (.M4B)
+                </a>
+                <a id="btnDownloadAudioZip" href="#" target="_blank" class="btn btn-outline-sm hidden">
+                  📦 Chương (.ZIP)
+                </a>
+                <button type="button" id="btnQuickOpenAudiobook" class="btn btn-secondary btn-sm" title="Mở Studio Sách nói để thu âm hoặc nghe trực tiếp">
+                  🎧 Sách nói
+                </button>
                 <button type="button" id="btnRepackageOutputs" class="btn btn-outline-sm" title="Đóng gói lại file xuất bản sau khi bạn sửa bản dịch hoặc từ điển">
                   🔄 Đóng gói lại (Agent 5)
                 </button>
@@ -674,6 +690,10 @@
                 <button type="button" class="subtab-btn" data-subtab="agentlogs" id="subtabAgentLogsBtn">
                   <span>Nhật ký Phối hợp 5 Agent</span>
                   <span class="tab-count-pill" id="agentLogsCountBadge">0</span>
+                </button>
+                <button type="button" class="subtab-btn" data-subtab="audiobook" id="subtabAudiobookBtn">
+                  <span>🎧 Sách nói (Audiobook)</span>
+                  <span class="tab-count-pill" id="audiobookTabBadge">--</span>
                 </button>
               </div>
 
@@ -754,6 +774,133 @@
               </div>
             </div>
 
+            <!-- Tab 4: Studio Sách nói (Audiobook Generator & Chapter Player) -->
+            <div id="subtabAudiobookPane" class="subtab-pane hidden">
+              <div class="audiobook-studio">
+                <div class="ab-config-card">
+                  <div class="ab-config-header">
+                    <div>
+                      <strong>🎧 Studio Sản Xuất Sách Nói (Audiobook TTS)</strong>
+                      <p class="text-muted text-xs" id="abProviderDesc">
+                        Tự động tách chương, lọc bỏ số trang/URL/header rác và xuất bản MP3 gộp, M4B có mục lục chương &amp; ZIP chia từng chương.
+                      </p>
+                    </div>
+                    <div class="ab-header-actions">
+                      <button type="button" id="btnAbPreviewVoice" class="btn btn-ghost-sm" title="Nghe thử giọng đọc hiện tại">
+                        🔊 Nghe thử giọng
+                      </button>
+                      <button type="button" id="btnAbCancel" class="btn btn-danger-sm hidden">
+                        ⏹ Dừng thu âm
+                      </button>
+                      <button type="button" id="btnAbStart" class="btn btn-primary btn-sm">
+                        🎧 Tạo Sách nói ngay
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="ab-controls-grid">
+                    <div class="ab-field">
+                      <label for="abProviderSelect">Nguồn giọng đọc (TTS Engine)</label>
+                      <select id="abProviderSelect" class="input-select-sm">
+                        <option value="edge" selected>Edge TTS (Microsoft Neural — Miễn phí)</option>
+                        <option value="openai">OpenAI TTS / Gateway (/audio/speech)</option>
+                        <option value="gemini">Google Gemini TTS (Studio Neural)</option>
+                        <option value="elevenlabs">ElevenLabs Studio</option>
+                      </select>
+                    </div>
+
+                    <div class="ab-field">
+                      <label for="abVoiceSelect">Giọng đọc</label>
+                      <select id="abVoiceSelect" class="input-select-sm"></select>
+                    </div>
+
+                    <div class="ab-field">
+                      <div class="field-label-row">
+                        <label for="abRateRange">Tốc độ đọc</label>
+                        <strong id="abRateVal" class="text-xs">1.0x</strong>
+                      </div>
+                      <input type="range" id="abRateRange" min="0.7" max="1.5" step="0.05" value="1.0" class="input-range" />
+                    </div>
+
+                    <div class="ab-field ab-checks-col">
+                      <label class="check-label text-xs" title="Tự động bỏ số trang, header/footer lặp lại trên PDF, URL và ký tự trang trí trước khi đọc">
+                        <input type="checkbox" id="abCleanScriptCheckbox" checked />
+                        <span>Lọc số trang / URL / Header rác</span>
+                      </label>
+                      <label class="check-label text-xs" title="Bỏ trích dẫn học thuật trong ngoặc như (Smith & Jones, 2020) để nghe mượt như sách nói thật">
+                        <input type="checkbox" id="abStripCitationsCheckbox" />
+                        <span>Bỏ trích dẫn học thuật (Author, 2020)</span>
+                      </label>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Tiến độ thu âm -->
+                <div id="abProgressCard" class="ab-progress-card hidden">
+                  <div class="ab-progress-top">
+                    <div class="ab-progress-title">
+                      <span id="abStatusBadge" class="job-status-badge status-running">Đang thu âm</span>
+                      <span id="abStatusMessage" class="text-sm">Đang chuẩn bị kịch bản...</span>
+                    </div>
+                    <div class="ab-progress-metrics">
+                      <strong id="abPercentText">0%</strong>
+                      <span id="abChunksText" class="text-muted text-xs">(0/0 đoạn)</span>
+                      <span id="abEtaText" class="text-muted text-xs"></span>
+                    </div>
+                  </div>
+                  <div class="progress-track">
+                    <div class="progress-fill" id="abProgressFill" style="width: 0%"></div>
+                  </div>
+                </div>
+
+                <!-- Trình phát Sách nói trực tiếp & Danh sách chương -->
+                <div id="abPlayerCard" class="ab-player-card hidden">
+                  <div class="ab-player-main">
+                    <div class="ab-now-playing">
+                      <div class="ab-now-meta">
+                        <span class="badge-pill" id="abTotalDurationBadge">00:00</span>
+                        <span class="text-muted text-xs" id="abVoiceUsedText"></span>
+                      </div>
+                      <h4 id="abNowPlayingTitle" class="ab-now-title">Chọn chương để nghe</h4>
+                    </div>
+
+                    <div class="ab-player-controls-row">
+                      <button type="button" id="btnAbPrevChapter" class="btn btn-ghost-sm" title="Chương trước">⏮ Trước</button>
+                      <audio id="abAudioElement" class="ab-audio-el" controls preload="metadata"></audio>
+                      <button type="button" id="btnAbNextChapter" class="btn btn-ghost-sm" title="Chương tiếp theo">Tiếp ⏭</button>
+                      <select id="abPlaybackSpeedSelect" class="input-select-sm ab-speed-select" title="Tốc độ phát trên trình duyệt">
+                        <option value="0.8">0.8x</option>
+                        <option value="1" selected>1.0x</option>
+                        <option value="1.15">1.15x</option>
+                        <option value="1.25">1.25x</option>
+                        <option value="1.5">1.5x</option>
+                        <option value="1.75">1.75x</option>
+                        <option value="2">2.0x</option>
+                      </select>
+                    </div>
+
+                    <div class="ab-download-strip" id="abDownloadStrip">
+                      <a id="abLinkMp3" href="#" target="_blank" class="btn btn-success btn-sm hidden">📥 Tải Full MP3</a>
+                      <a id="abLinkM4b" href="#" target="_blank" class="btn btn-secondary btn-sm hidden">📚 Tải M4B (Có mục lục chương)</a>
+                      <a id="abLinkZip" href="#" target="_blank" class="btn btn-outline-sm hidden">📦 Tải ZIP từng chương</a>
+                    </div>
+                  </div>
+
+                  <div class="ab-playlist-wrap">
+                    <div class="ab-playlist-header">
+                      <strong>Mục lục Sách nói (<span id="abChaptersCount">0</span> chương)</strong>
+                      <span class="text-muted text-xs">Bấm vào chương bất kỳ để phát — tự chuyển chương kế tiếp</span>
+                    </div>
+                    <div id="abChapterList" class="ab-chapter-list"></div>
+                  </div>
+                </div>
+
+                <div id="abEmptyState" class="preview-empty-hint">
+                  Hoàn tất dịch sách rồi bấm <strong>🎧 Tạo Sách nói ngay</strong> ở trên (hoặc bật <em>Tự động tạo Sách nói sau khi dịch</em>) để xuất bản MP3, M4B có mục lục chương và nghe trực tiếp tại đây.
+                </div>
+              </div>
+            </div>
+
           </div>
         </section>
 
@@ -805,15 +952,15 @@
             <div class="field-block">
               <label for="settingModelSelectGateway">Model Gateway mặc định</label>
               <select id="settingModelSelectGateway" class="input-select">
-                <option value="cc/claude-sonnet-5-5">cc/claude-sonnet-5-5 (Khuyên dùng)</option>
-                <option value="cc/claude-opus-5-5">cc/claude-opus-5-5 (Opus 5.5)</option>
+                <option value="cc/claude-opus-5-5" selected>cc/claude-opus-5-5 (Opus 5.5 · Mặc định)</option>
+                <option value="cc/claude-sonnet-5-5">cc/claude-sonnet-5-5 (Sonnet 5.5)</option>
                 <option value="cc/claude-opus-5">cc/claude-opus-5 (Opus 5.0)</option>
                 <option value="cc/claude-fable-5-1">cc/claude-fable-5-1 (Fable 5.1)</option>
                 <option value="cc/claude-fable-5">cc/claude-fable-5 (Fable 5.0)</option>
                 <option value="cc/claude-sonnet-5">cc/claude-sonnet-5 (Sonnet 5.0)</option>
                 <option value="cc/claude-haiku-4-5-20251001">cc/claude-haiku-4-5 (Haiku 4.5)</option>
               </select>
-              <input type="hidden" id="settingModelInput" value="cc/claude-sonnet-5-5" />
+              <input type="hidden" id="settingModelInput" value="cc/claude-opus-5-5" />
             </div>
 
             <div class="field-block">
@@ -864,15 +1011,81 @@
           <div class="field-block">
             <div class="field-label-row">
               <label for="settingConcurrencyRange">Số luồng Agent 3 &amp; 4 chạy song song</label>
-              <strong><span id="concurrencyValueText">12</span> luồng</strong>
+              <strong><span id="concurrencyValueText">4</span> luồng</strong>
             </div>
-            <input type="range" id="settingConcurrencyRange" min="1" max="32" value="12" class="input-range" />
+            <input type="range" id="settingConcurrencyRange" min="1" max="32" value="4" class="input-range" />
           </div>
 
           <div class="field-block">
             <label for="settingCustomPromptTextarea">Chỉ dẫn văn phong mặc định cho Agent 3 &amp; 4</label>
             <input type="text" id="settingCustomPromptTextarea" class="input-text" placeholder="VD: Dịch văn phong sách kinh doanh hiện đại, câu văn gãy gọn..." />
           </div>
+        </div>
+
+        <!-- Cấu hình Sách nói (Audiobook TTS) -->
+        <div class="vault-box tts-settings-box" style="margin-top: 0.9rem;">
+          <div class="vault-box-top">
+            <strong>🎧 Cấu hình Sách nói (Audiobook TTS)</strong>
+            <button type="button" id="btnTestTtsVoiceModal" class="btn-link-sm">🔊 Nghe thử giọng</button>
+          </div>
+
+          <div class="tts-settings-grid">
+            <div class="field-block">
+              <label for="settingTtsProviderSelect">Nguồn giọng đọc mặc định</label>
+              <select id="settingTtsProviderSelect" class="input-select">
+                <option value="edge" selected>Edge TTS (Microsoft Neural — Miễn phí)</option>
+                <option value="openai">OpenAI TTS / Gateway (/audio/speech)</option>
+                <option value="gemini">Google Gemini TTS (Studio Neural)</option>
+                <option value="elevenlabs">ElevenLabs Studio</option>
+              </select>
+            </div>
+
+            <div class="field-block">
+              <label for="settingTtsVoiceSelect">Giọng đọc mặc định</label>
+              <select id="settingTtsVoiceSelect" class="input-select"></select>
+            </div>
+
+            <div class="field-block">
+              <div class="field-label-row">
+                <label for="settingTtsRateRange">Tốc độ đọc mặc định</label>
+                <strong id="settingTtsRateVal">1.0x</strong>
+              </div>
+              <input type="range" id="settingTtsRateRange" min="0.7" max="1.5" step="0.05" value="1.0" class="input-range" />
+            </div>
+          </div>
+
+          <div id="ttsStudioApiRow" class="tts-settings-grid hidden" style="margin-top: 0.5rem;">
+            <div class="field-block">
+              <label for="settingTtsModelInput">TTS Model (để trống = mặc định)</label>
+              <input type="text" id="settingTtsModelInput" class="input-text mono" placeholder="VD: tts-1-hd / gemini-3.8-flash-tts / eleven_multilingual_v2" />
+            </div>
+
+            <div class="field-block">
+              <label for="settingTtsApiKeyInput">TTS API Key riêng (để trống = dùng lại Kho 1/2)</label>
+              <input type="password" id="settingTtsApiKeyInput" class="input-text mono" placeholder="Để trống sẽ tự dùng key OpenAI/Gemini ở trên" />
+            </div>
+
+            <div class="field-block">
+              <label for="settingTtsBaseUrlInput">TTS Base URL (tùy chọn)</label>
+              <input type="text" id="settingTtsBaseUrlInput" class="input-text mono" placeholder="Mặc định theo nhà cung cấp" />
+            </div>
+          </div>
+
+          <div class="tts-checks-row">
+            <label class="check-label text-xs">
+              <input type="checkbox" id="settingAutoAudiobookCheckbox" />
+              <span>Mặc định bật tự động tạo Sách nói sau khi dịch xong</span>
+            </label>
+            <label class="check-label text-xs">
+              <input type="checkbox" id="settingTtsCleanScriptCheckbox" checked />
+              <span>Lọc số trang / URL / Header rác trước khi đọc</span>
+            </label>
+            <label class="check-label text-xs">
+              <input type="checkbox" id="settingTtsStripCitationsCheckbox" />
+              <span>Bỏ trích dẫn học thuật (Author, 2020)</span>
+            </label>
+          </div>
+          <audio id="ttsPreviewAudio" class="hidden"></audio>
         </div>
 
         <div id="testConnectionResult" class="connection-alert hidden"></div>

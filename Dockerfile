@@ -6,9 +6,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Phông Unicode hỗ trợ tiếng Việt cho dịch PDF tại chỗ (Liberation Sans/Serif, tương đương Arial/Times)
+# Phông Unicode hỗ trợ tiếng Việt cho dịch PDF tại chỗ + FFmpeg cho Sách nói (MP3/M4B)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-liberation2 \
+    && apt-get install -y --no-install-recommends fonts-liberation2 ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
