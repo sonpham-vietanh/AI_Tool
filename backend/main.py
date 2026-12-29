@@ -2058,8 +2058,8 @@ def _build_audiobook_config_from_llm(
     return AudiobookConfig(**data)
 
 
-def _pick_audiobook_source_path(job: Dict[str, Any]) -> Optional[Path]:
-    """Select the cleanest target-language-only translated file for audiobook narration."""
+def _pick_audiobook_source_paths(job: Dict[str, Any]) -> List[Path]:
+    """Return ordered list of existing translated output files suitable for audiobook narration."""
     out_files = job.get("output_files") or {}
     candidates: List[str] = []
     mono_fn = out_files.get("mono")
@@ -2075,13 +2075,22 @@ def _pick_audiobook_source_path(job: Dict[str, Any]) -> Optional[Path]:
         candidates.extend([primary_fn, docx_fn, bi_fn])
 
     outputs_root = OUTPUTS_DIR.resolve()
+    found: List[Path] = []
+    seen = set()
     for fn in candidates:
         if not fn:
             continue
         p = (OUTPUTS_DIR / Path(str(fn)).name).resolve()
-        if p.parent == outputs_root and p.is_file():
-            return p
-    return None
+        if p.parent == outputs_root and p.is_file() and str(p) not in seen:
+            seen.add(str(p))
+            found.append(p)
+    return found
+
+
+def _pick_audiobook_source_path(job: Dict[str, Any]) -> Optional[Path]:
+    """Select the cleanest target-language-only translated file for audiobook narration."""
+    paths = _pick_audiobook_source_paths(job)
+    return paths[0] if paths else None
 
 
 async def _run_audiobook_for_job(
@@ -2094,11 +2103,13 @@ async def _run_audiobook_for_job(
     if not job:
         raise RuntimeError("Không tìm thấy tiến trình dịch.")
 
-    src_path = _pick_audiobook_source_path(job)
-    if not src_path:
+    src_paths = _pick_audiobook_source_paths(job)
+    if not src_paths:
         raise RuntimeError(
             "Không tìm thấy file bản dịch đã xuất để tạo sách nói. Hãy dịch hoàn tất trước."
         )
+    src_path = src_paths[0]
+    fallback_src_paths = [str(p) for p in src_paths[1:]]
 
     slug = _sanitize_slug(job.get("title") or "book")
     lang_tag = (job.get("target_lang_code") or ab_cfg.target_lang_code or "vi").lower()
@@ -2160,6 +2171,7 @@ async def _run_audiobook_for_job(
             slug=slug,
             lang_tag=lang_tag,
             config=ab_cfg,
+            fallback_input_paths=fallback_src_paths,
             cover_source_path=cover_source,
             cache=tts_cache,
             fallback_openai_key=fallback_openai_key,

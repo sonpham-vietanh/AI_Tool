@@ -527,3 +527,86 @@ def test_google_tts_splitter_and_edge_failover(tmp_path, monkeypatch):
     )
     assert ext == "mp3" and data.startswith(b"ID3")
     assert te._EDGE_COOLDOWN_UNTIL > time.time()
+
+
+def test_m4b_timeout_does_not_fail_audiobook_mp3_and_zip(tmp_path, monkeypatch):
+    import subprocess
+    from backend.audiobook import builder as ab_builder
+
+    src = tmp_path / "book.md"
+    src.write_text("# Chương 1\n\nNội dung kiểm thử đóng gói M4B an toàn.", encoding="utf-8")
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+
+    wav_sample = make_sine_wav(0.15, 440.0)
+
+    async def fake_synth(text, cfg):
+        if ffmpeg_available():
+            return wav_sample, "wav"
+        return b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 64, "mp3"
+
+    def boom_m4b(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=["ffmpeg"], timeout=900)
+
+    monkeypatch.setattr(ab_builder, "_build_m4b_with_chapters", boom_m4b)
+
+    res = run(
+        build_audiobook(
+            input_path=str(src),
+            outputs_dir=str(out_dir),
+            job_id="m4btimeout1",
+            book_title="Sách Dài",
+            slug="sach_dai",
+            lang_tag="vi",
+            config=AudiobookConfig(provider="google_tts", voice="vi", export_m4b=True, export_chapter_zip=True),
+            synthesizer=fake_synth,
+        )
+    )
+    assert res["status"] == "completed"
+    assert res["error"] is None
+    assert "mp3" in res["outputs"] and "chapters_zip" in res["outputs"]
+    assert "m4b" not in res["outputs"]
+    assert (out_dir / res["output_files"]["mp3"]).is_file()
+    assert (out_dir / res["output_files"]["chapters_zip"]).is_file()
+
+
+def test_audiobook_falls_back_to_docx_when_pdf_has_no_text(tmp_path):
+    # Create an empty image-only / blank PDF
+    empty_pdf = tmp_path / "scan.pdf"
+    pdf_doc = fitz.open()
+    pdf_doc.new_page(width=400, height=600)
+    pdf_doc.save(str(empty_pdf))
+    pdf_doc.close()
+
+    # Create a fallback DOCX with real text
+    fb_docx = tmp_path / "translated.docx"
+    d = docx.Document()
+    d.add_heading("Chương 1: Dự phòng", level=1)
+    d.add_paragraph("Nội dung được trích xuất thành công từ file Word dự phòng.")
+    d.save(str(fb_docx))
+
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    wav_sample = make_sine_wav(0.15, 440.0)
+
+    async def fake_synth(text, cfg):
+        if ffmpeg_available():
+            return wav_sample, "wav"
+        return b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 64, "mp3"
+
+    res = run(
+        build_audiobook(
+            input_path=str(empty_pdf),
+            fallback_input_paths=[str(fb_docx)],
+            outputs_dir=str(out_dir),
+            job_id="pdf_fb_1",
+            book_title="Sách PDF Scan",
+            slug="sach_pdf_scan",
+            lang_tag="vi",
+            config=AudiobookConfig(provider="google_tts", voice="vi", export_m4b=False),
+            synthesizer=fake_synth,
+        )
+    )
+    assert res["status"] == "completed"
+    assert res["total_chapters"] == 1
+    assert res["chapters"][0]["title"] == "Chương 1: Dự phòng"

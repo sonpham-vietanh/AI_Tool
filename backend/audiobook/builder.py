@@ -365,6 +365,9 @@ def _build_m4b_with_chapters(
 
     cmd: List[str] = [
         ffmpeg_bin,
+        "-nostdin",
+        "-loglevel",
+        "warning",
         "-y",
         "-f",
         "concat",
@@ -385,6 +388,21 @@ def _build_m4b_with_chapters(
         except Exception:
             cover_path = None
 
+    aac_args = [
+        "-threads",
+        "0",
+        "-c:a",
+        "aac",
+        "-aac_coder",
+        "fast",
+        "-b:a",
+        "64k",
+        "-ar",
+        "24000",
+        "-ac",
+        "1",
+    ]
+
     if cover_path and cover_path.is_file():
         cmd.extend(
             [
@@ -398,16 +416,9 @@ def _build_m4b_with_chapters(
                 "1",
                 "-map_chapters",
                 "1",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "96k",
-                "-ar",
-                "24000",
-                "-ac",
-                "1",
+                *aac_args,
                 "-c:v",
-                "mjpeg" if cover_path.suffix.lower() != ".png" else "png",
+                "copy",
                 "-disposition:v:0",
                 "attached_pic",
                 "-movflags",
@@ -426,14 +437,7 @@ def _build_m4b_with_chapters(
                 "1",
                 "-map_chapters",
                 "1",
-                "-c:a",
-                "aac",
-                "-b:a",
-                "96k",
-                "-ar",
-                "24000",
-                "-ac",
-                "1",
+                *aac_args,
                 "-movflags",
                 "+faststart",
                 "-f",
@@ -442,7 +446,30 @@ def _build_m4b_with_chapters(
             ]
         )
 
-    proc = _run_subprocess(cmd, timeout=900)
+    total_dur_sec = sum(float(ch.get("duration_sec") or 0) for ch in chapters_meta)
+    m4b_timeout = max(300, min(1800, int(total_dur_sec * 0.25) + 180))
+
+    try:
+        proc = _run_subprocess(cmd, timeout=m4b_timeout)
+    except subprocess.TimeoutExpired:
+        logger.warning(
+            "M4B creation timed out after %ss (audio duration %.1fs); skipping M4B (MP3 & ZIP preserved).",
+            m4b_timeout,
+            total_dur_sec,
+        )
+        try:
+            out_m4b.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return False
+    except Exception as exc:
+        logger.warning("M4B creation error: %s", exc)
+        try:
+            out_m4b.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return False
+
     if proc.returncode == 0 and out_m4b.is_file() and out_m4b.stat().st_size > 0:
         return True
 
@@ -452,12 +479,20 @@ def _build_m4b_with_chapters(
             "M4B mux with cover failed, retrying audio+chapters only: %s",
             proc.stderr.decode("utf-8", errors="ignore")[:200],
         )
+        try:
+            out_m4b.unlink(missing_ok=True)
+        except Exception:
+            pass
         return _build_m4b_with_chapters(
             chapter_paths, chapters_meta, out_m4b, book_title, ffmpeg_bin, work_dir, cover_data=None
         )
     logger.warning(
         "M4B creation failed: %s", proc.stderr.decode("utf-8", errors="ignore")[:250]
     )
+    try:
+        out_m4b.unlink(missing_ok=True)
+    except Exception:
+        pass
     return False
 
 
@@ -497,6 +532,7 @@ async def build_audiobook(
     slug: str,
     lang_tag: str,
     config: AudiobookConfig,
+    fallback_input_paths: Optional[List[str]] = None,
     cover_source_path: Optional[str] = None,
     cache: Optional[AudioChunkCache] = None,
     fallback_openai_key: str = "",
@@ -539,7 +575,29 @@ async def build_audiobook(
         clean_script=config.clean_script,
         strip_citations=config.strip_citations,
     )
+    if not chapters and fallback_input_paths:
+        for alt_path in fallback_input_paths:
+            if not alt_path or alt_path == input_path or not os.path.isfile(alt_path):
+                continue
+            try:
+                alt_chapters = await asyncio.to_thread(
+                    extract_book_chapters,
+                    alt_path,
+                    clean_script=config.clean_script,
+                    strip_citations=config.strip_citations,
+                )
+                if alt_chapters:
+                    chapters = alt_chapters
+                    break
+            except Exception as exc:
+                logger.debug("Fallback audiobook extraction skipped for %s: %s", alt_path, exc)
     if not chapters:
+        is_pdf = os.path.splitext(input_path)[1].lower() == ".pdf"
+        if is_pdf:
+            raise RuntimeError(
+                "Không trích xuất được nội dung văn bản nào từ file PDF để tạo sách nói "
+                "(file PDF này có thể là bản ảnh scan chưa OCR nên không có lớp chữ)."
+            )
         raise RuntimeError(
             "Không trích xuất được nội dung văn bản nào từ file đã dịch để tạo sách nói."
         )
@@ -751,35 +809,48 @@ async def build_audiobook(
                 outputs["chapters_zip"] = f"/api/download/{zip_filename}"
                 output_files["chapters_zip"] = zip_filename
 
-        # 3. M4B with Chapter Markers & Cover Art
+        # 3. M4B with Chapter Markers & Cover Art (non-fatal bonus format: MP3 & ZIP are always preserved)
+        m4b_skipped_note = ""
         if config.export_m4b and ffmpeg_bin and chapter_paths:
             await _emit_progress(
                 progress_cb,
                 {
                     "status": "packaging",
                     "progress": 95.0,
-                    "message": "Đang đóng gói ấn phẩm M4B có mục lục chương & ảnh bìa...",
+                    "outputs": dict(outputs),
+                    "output_files": dict(output_files),
+                    "message": "Đã xong MP3 & ZIP chương — Đang đóng gói thêm ấn phẩm M4B có mục lục...",
                     "ffmpeg_available": has_ffmpeg,
                 },
             )
-            cover_data = await asyncio.to_thread(
-                extract_book_cover, cover_source_path or input_path
-            )
             m4b_filename = f"{slug}_{lang_tag}_audiobook_{job_id}.m4b"
             m4b_path = outputs_root / m4b_filename
-            ok_m4b = await asyncio.to_thread(
-                _build_m4b_with_chapters,
-                chapter_paths,
-                chapters_meta,
-                m4b_path,
-                book_title,
-                ffmpeg_bin,
-                work_dir,
-                cover_data,
-            )
-            if ok_m4b and m4b_path.is_file():
-                outputs["m4b"] = f"/api/download/{m4b_filename}"
-                output_files["m4b"] = m4b_filename
+            try:
+                cover_data = await asyncio.to_thread(
+                    extract_book_cover, cover_source_path or input_path
+                )
+                ok_m4b = await asyncio.to_thread(
+                    _build_m4b_with_chapters,
+                    chapter_paths,
+                    chapters_meta,
+                    m4b_path,
+                    book_title,
+                    ffmpeg_bin,
+                    work_dir,
+                    cover_data,
+                )
+                if ok_m4b and m4b_path.is_file():
+                    outputs["m4b"] = f"/api/download/{m4b_filename}"
+                    output_files["m4b"] = m4b_filename
+                else:
+                    m4b_skipped_note = " (đã bỏ qua M4B do sách quá dài/ffmpeg lỗi — MP3 & ZIP vẫn đầy đủ)"
+            except Exception as m4b_exc:
+                logger.warning("Non-fatal M4B packaging error for job %s: %s", job_id, m4b_exc)
+                try:
+                    m4b_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                m4b_skipped_note = " (đã bỏ qua M4B do lỗi đóng gói — MP3 & ZIP vẫn đầy đủ)"
 
     elapsed_total = round(time.perf_counter() - t0, 1)
     total_dur = round(sum(float(c.get("duration_sec") or 0) for c in chapters_meta), 2)
@@ -807,6 +878,6 @@ async def build_audiobook(
         "error": None,
         "message": (
             f"Đã xuất bản sách nói ({total_chapters} chương · {int(total_dur // 60)}p {int(total_dur % 60)}s) "
-            f"bằng giọng {config.effective_voice()} trong {elapsed_total}s!"
+            f"bằng giọng {config.effective_voice()} trong {elapsed_total}s!{m4b_skipped_note}"
         ),
     }
