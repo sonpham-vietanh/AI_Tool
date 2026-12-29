@@ -7,7 +7,7 @@ import re
 import zipfile
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from bs4 import BeautifulSoup
 import docx
@@ -609,3 +609,63 @@ def chunk_chapter_paragraphs(
 
     flush()
     return chunks
+
+
+def build_chapter_outline(
+    chapters: List[ChapterScript],
+    *,
+    rate: float = 1.0,
+) -> List[Dict[str, Any]]:
+    """Estimate duration & character counts per chapter for pre-generation Studio UI."""
+    # Vietnamese narration averages ~13.5 chars/sec at 1.0x including natural pauses
+    chars_per_sec = max(6.0, 13.5 * max(0.6, min(1.6, float(rate or 1.0))))
+    outline: List[Dict[str, Any]] = []
+    for ch in chapters:
+        cc = ch.char_count
+        outline.append(
+            {
+                "index": ch.index,
+                "title": ch.title,
+                "char_count": cc,
+                "paragraph_count": len(ch.paragraphs),
+                "est_duration_sec": round(max(2.0, cc / chars_per_sec), 1),
+            }
+        )
+    return outline
+
+
+def extract_opening_excerpt(
+    input_path: str,
+    *,
+    clean_script: bool = True,
+    strip_citations: bool = False,
+    max_chars: int = 340,
+) -> str:
+    """Extract a crisp 1-2 paragraph opening excerpt from a book for Real-Book Voice Audition."""
+    chapters = extract_book_chapters(
+        input_path, clean_script=clean_script, strip_citations=strip_citations
+    )
+    for ch in chapters:
+        parts: List[str] = []
+        total = 0
+        if ch.title:
+            t = ch.title.strip()
+            if t and t[-1] not in ".!?…":
+                t += "."
+            parts.append(t)
+            total += len(t)
+        for p in ch.paragraphs:
+            p = p.strip()
+            if len(p) < 25:
+                continue
+            if total + len(p) + 2 > max_chars and len(parts) >= 2:
+                break
+            parts.append(p)
+            total += len(p) + 2
+            if total >= max_chars * 0.65:
+                break
+        if len(parts) >= 2 or total >= 80:
+            excerpt = "\n\n".join(parts)
+            return excerpt[:max_chars].rsplit(" ", 1)[0] if len(excerpt) > max_chars else excerpt
+    return ""
+

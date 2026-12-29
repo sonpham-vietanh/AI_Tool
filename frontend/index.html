@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/style.css?v=20261228c" />
+  <link rel="stylesheet" href="assets/style.css?v=20261229f" />
 </head>
 <body class="serif-preview">
 
@@ -775,20 +775,23 @@
               </div>
             </div>
 
-            <!-- Tab 4: Studio Sách nói (Audiobook Generator & Chapter Player) -->
+            <!-- Tab 4: Studio Sách nói (Flagship Audiobook Generator, Read-Along & Chapter Player) -->
             <div id="subtabAudiobookPane" class="subtab-pane hidden">
               <div class="audiobook-studio">
                 <div class="ab-config-card">
                   <div class="ab-config-header">
                     <div>
-                      <strong>🎧 Studio Sản Xuất Sách Nói (Audiobook TTS)</strong>
+                      <strong>🎧 Studio Sản Xuất Sách Nói (Flagship Audiobook OS)</strong>
                       <p class="text-muted text-xs" id="abProviderDesc">
-                        Tự động tách chương, lọc bỏ số trang/URL/header rác và xuất bản MP3 gộp, M4B có mục lục chương &amp; ZIP chia từng chương.
+                        Tự động chuẩn hóa kịch bản nói, phân nhịp lấy hơi chuẩn ACX, hậu kỳ phòng thu -18 LUFS, đồng bộ đọc theo chữ (Read-Along) &amp; xuất MP3 / M4B / ZIP.
                       </p>
                     </div>
                     <div class="ab-header-actions">
-                      <button type="button" id="btnAbPreviewVoice" class="btn btn-ghost-sm" title="Nghe thử giọng đọc hiện tại">
-                        🔊 Nghe thử giọng
+                      <button type="button" id="btnAbPreviewVoice" class="btn btn-ghost-sm" title="Nghe thử giọng đọc bằng đúng đoạn mở đầu cuốn sách này">
+                        🔊 Nghe thử sách này
+                      </button>
+                      <button type="button" id="btnAbTestCh1" class="btn btn-secondary btn-sm" title="Chỉ thu âm Chương 1 (~15 giây) để nghe thử chất giọng, nhịp thở & Read-Along trước khi làm cả cuốn">
+                        ⚡ Thử Chương 1
                       </button>
                       <button type="button" id="btnAbCancel" class="btn btn-danger-sm hidden">
                         ⏹ Dừng thu âm
@@ -803,11 +806,15 @@
                     <div class="ab-field">
                       <label for="abProviderSelect">Nguồn giọng đọc (TTS Engine)</label>
                       <select id="abProviderSelect" class="input-select-sm">
-                        <option value="google_tts" selected>Google Voice Tiếng Việt (Ổn định 100% · Miễn phí)</option>
-                        <option value="edge">Edge TTS (Microsoft Neural — tự dự phòng Google)</option>
-                        <option value="gemini">Google Gemini TTS (Cần BTH_GEMINI_API_KEY)</option>
-                        <option value="openai">OpenAI TTS (Cần TTS API Key)</option>
-                        <option value="elevenlabs">ElevenLabs Studio (Cần TTS API Key)</option>
+                        <option value="gemini">Google Gemini 3.8 TTS (9.5/10 · Nhấn nhá cảm xúc · Có Free Tier)</option>
+                        <option value="vieneu">VieNeu v4 Cloud (9.3/10 · Giọng Việt 3 miền · ~15k–24kđ/cuốn)</option>
+                        <option value="vbee">Vbee Studio TTS (9.5/10 · Chuẩn Fonos / Voiz FM · SSML)</option>
+                        <option value="azure">Azure Speech Chính Chủ (500k ký tự/tháng Free · Full SSML)</option>
+                        <option value="fpt">FPT.AI TTS v5 (100k ký tự/tháng Free · Giọng Việt bản xứ)</option>
+                        <option value="elevenlabs">ElevenLabs v3 / Flash v2.5 (9.2/10 · Kịch tính)</option>
+                        <option value="openai">OpenAI TTS (gpt-4o-mini-tts · Chỉ dẫn đọc)</option>
+                        <option value="edge">Edge TTS (Microsoft Neural miễn phí — tự dự phòng)</option>
+                        <option value="google_tts" selected>Google Voice Dự phòng (0-Key · Đã nâng cấp ngắt nhịp)</option>
                       </select>
                     </div>
 
@@ -817,24 +824,61 @@
                     </div>
 
                     <div class="ab-field">
-                      <div class="field-label-row">
-                        <label for="abRateRange">Tốc độ đọc</label>
-                        <strong id="abRateVal" class="text-xs">1.0x</strong>
-                      </div>
-                      <input type="range" id="abRateRange" min="0.7" max="1.5" step="0.05" value="1.0" class="input-range" />
+                      <label for="abMoodSelect">Phong cách đọc &amp; Nhấn nhá</label>
+                      <select id="abMoodSelect" class="input-select-sm">
+                        <option value="storytelling" selected>🎙️ Trầm ấm · Kể chuyện (Khuyên dùng)</option>
+                        <option value="educational">🎓 Sư phạm · Rõ ràng, mạch lạc</option>
+                        <option value="focus">🎯 Tập trung sâu · Điềm tĩnh</option>
+                        <option value="bedtime">🌙 Thư giãn · Đọc trước khi ngủ</option>
+                      </select>
                     </div>
 
-                    <div class="ab-field ab-checks-col">
-                      <label class="check-label text-xs" title="Tự động bỏ số trang, header/footer lặp lại trên PDF, URL và ký tự trang trí trước khi đọc">
-                        <input type="checkbox" id="abCleanScriptCheckbox" checked />
-                        <span>Lọc số trang / URL / Header rác</span>
-                      </label>
-                      <label class="check-label text-xs" title="Bỏ trích dẫn học thuật trong ngoặc như (Smith & Jones, 2020) để nghe mượt như sách nói thật">
-                        <input type="checkbox" id="abStripCitationsCheckbox" />
-                        <span>Bỏ trích dẫn học thuật (Author, 2020)</span>
-                      </label>
+                    <div class="ab-field">
+                      <label for="abPacingSelect">Nhịp thở &amp; Ngắt câu</label>
+                      <select id="abPacingSelect" class="input-select-sm">
+                        <option value="relaxed">Thư thái (Nghỉ dài, dễ ngẫm)</option>
+                        <option value="standard" selected>Chuẩn sách nói (ACX / Audible)</option>
+                        <option value="brisk">Nhanh gọn (Tiết kiệm thời gian)</option>
+                      </select>
+                    </div>
+
+                    <div class="ab-field">
+                      <label for="abMasteringSelect">Hậu kỳ phòng thu (FFmpeg)</label>
+                      <select id="abMasteringSelect" class="input-select-sm">
+                        <option value="studio" selected>Chuẩn ACX (-18 LUFS · EQ ấm · Khử xì)</option>
+                        <option value="fast">Nhanh (EQ + Limiter)</option>
+                        <option value="off">Tắt (Âm thanh gốc)</option>
+                      </select>
+                    </div>
+
+                    <div class="ab-field">
+                      <div class="field-label-row">
+                        <label for="abRateRange">Tốc độ thu âm</label>
+                        <strong id="abRateVal" class="text-xs">0.95x</strong>
+                      </div>
+                      <input type="range" id="abRateRange" min="0.7" max="1.5" step="0.05" value="0.95" class="input-range" />
                     </div>
                   </div>
+
+                  <div class="ab-checks-strip">
+                    <label class="check-label text-xs" title="Tự động bỏ số trang, header/footer lặp lại trên PDF, URL và chuẩn hóa số La Mã, ngày giờ, viết tắt">
+                      <input type="checkbox" id="abCleanScriptCheckbox" checked />
+                      <span>Chuẩn hóa kịch bản nói &amp; lọc rác</span>
+                    </label>
+                    <label class="check-label text-xs" title="Chèn tiếng chuông harp dịu nhẹ mở đầu mỗi chương chuẩn Fonos / Audible">
+                      <input type="checkbox" id="abChapterChimeCheckbox" checked />
+                      <span>🔔 Nhạc hiệu chuyển chương</span>
+                    </label>
+                    <label class="check-label text-xs" title="Bỏ trích dẫn học thuật trong ngoặc như (Smith &amp; Jones, 2020) để nghe mượt như sách nói thật">
+                      <input type="checkbox" id="abStripCitationsCheckbox" />
+                      <span>Bỏ trích dẫn học thuật (Author, 2020)</span>
+                    </label>
+                    <label class="check-label text-xs" title="Bỏ phần chú thích tiếng Anh trong ngoặc đơn kiểu (active learning) để tránh lặp ý khi nghe">
+                      <input type="checkbox" id="abStripEnGlossCheckbox" />
+                      <span>Bỏ ngoặc tiếng Anh lặp nghĩa</span>
+                    </label>
+                  </div>
+
                   <div id="abPreviewPlayerRow" class="ab-preview-row hidden">
                     <span id="abPreviewLabel" class="text-xs text-muted">🔊 Mẫu giọng đọc:</span>
                     <audio id="abPreviewAudio" class="ab-audio-el" controls></audio>
@@ -859,50 +903,123 @@
                   </div>
                 </div>
 
-                <!-- Trình phát Sách nói trực tiếp & Danh sách chương -->
+                <!-- Trình phát Sách nói Flagship & Danh sách chương -->
                 <div id="abPlayerCard" class="ab-player-card hidden">
                   <div class="ab-player-main">
                     <div class="ab-now-playing">
                       <div class="ab-now-meta">
                         <span class="badge-pill" id="abTotalDurationBadge">00:00</span>
+                        <span class="badge-pill ab-remaining-pill" id="abRemainingBadge" title="Thời gian còn lại tự quy đổi theo tốc độ nghe hiện tại">Còn lại: --</span>
                         <span class="text-muted text-xs" id="abVoiceUsedText"></span>
                       </div>
                       <h4 id="abNowPlayingTitle" class="ab-now-title">Chọn chương để nghe</h4>
                     </div>
 
                     <div class="ab-player-controls-row">
-                      <button type="button" id="btnAbPrevChapter" class="btn btn-ghost-sm" title="Chương trước">⏮ Trước</button>
+                      <button type="button" id="btnAbPrevChapter" class="btn btn-ghost-sm" title="Chương trước (Shift+←)">⏮</button>
+                      <button type="button" id="btnAbSkipBack" class="btn btn-ghost-sm" title="Lùi 15 giây (← hoặc J)">⏪ 15s</button>
                       <audio id="abAudioElement" class="ab-audio-el" controls preload="metadata"></audio>
-                      <button type="button" id="btnAbNextChapter" class="btn btn-ghost-sm" title="Chương tiếp theo">Tiếp ⏭</button>
-                      <select id="abPlaybackSpeedSelect" class="input-select-sm ab-speed-select" title="Tốc độ phát trên trình duyệt">
-                        <option value="0.8">0.8x</option>
+                      <button type="button" id="btnAbSkipFwd" class="btn btn-ghost-sm" title="Tua tới 30 giây (→ hoặc L)">30s ⏩</button>
+                      <button type="button" id="btnAbNextChapter" class="btn btn-ghost-sm" title="Chương tiếp theo (Shift+→)">⏭</button>
+                      <select id="abPlaybackSpeedSelect" class="input-select-sm ab-speed-select" title="Tốc độ phát (giữ nguyên cao độ giọng · phím [ / ])">
+                        <option value="0.75">0.75x</option>
+                        <option value="0.9">0.9x</option>
                         <option value="1" selected>1.0x</option>
                         <option value="1.15">1.15x</option>
                         <option value="1.25">1.25x</option>
                         <option value="1.5">1.5x</option>
                         <option value="1.75">1.75x</option>
                         <option value="2">2.0x</option>
+                        <option value="2.5">2.5x</option>
                       </select>
+                    </div>
+
+                    <!-- Thanh tiện ích Flagship: Sleep Timer · Ambience Mixer · Bookmark · Read-Along -->
+                    <div class="ab-comfort-bar">
+                      <div class="ab-comfort-group" title="Hẹn giờ tắt kèm giảm âm lượng êm dần 30s cuối">
+                        <span class="text-xs text-muted">🌙 Hẹn tắt:</span>
+                        <select id="abSleepTimerSelect" class="input-select-sm ab-compact-select">
+                          <option value="0" selected>Tắt</option>
+                          <option value="15">15 phút</option>
+                          <option value="30">30 phút</option>
+                          <option value="45">45 phút</option>
+                          <option value="60">60 phút</option>
+                          <option value="chapter">Hết chương</option>
+                        </select>
+                        <span id="abSleepCountdown" class="badge-pill ab-sleep-badge hidden">--:--</span>
+                      </div>
+
+                      <div class="ab-comfort-group" title="Trộn âm thanh nền thư giãn trực tiếp trên trình duyệt (không cần tạo lại sách nói)">
+                        <span class="text-xs text-muted">🌧️ Nền:</span>
+                        <select id="abAmbienceSelect" class="input-select-sm ab-compact-select">
+                          <option value="off" selected>Tắt</option>
+                          <option value="rain">🌧️ Mưa nhẹ</option>
+                          <option value="fireplace">🔥 Lò sưởi ấm</option>
+                          <option value="night">📚 Phòng đêm</option>
+                          <option value="lofi">🎵 Trầm thư giãn</option>
+                        </select>
+                        <input type="range" id="abAmbienceVolRange" min="0" max="0.35" step="0.01" value="0.10" class="input-range ab-ambience-vol" title="Âm lượng nền thư giãn" />
+                      </div>
+
+                      <div class="ab-comfort-actions">
+                        <button type="button" id="btnAbAddBookmark" class="btn btn-ghost-sm" title="Đánh dấu vị trí &amp; câu đang nghe (phím B)">
+                          🔖 Bookmark (<span id="abBookmarkCount">0</span>)
+                        </button>
+                        <button type="button" id="btnAbToggleReadAlong" class="btn btn-secondary btn-sm active-tool" title="Hiện / Ẩn khung Đọc đuổi theo chữ (Karaoke Sync)">
+                          📖 Đọc theo chữ
+                        </button>
+                      </div>
                     </div>
 
                     <div class="ab-download-strip" id="abDownloadStrip">
                       <a id="abLinkMp3" href="#" target="_blank" class="btn btn-success btn-sm hidden">📥 Tải Full MP3</a>
                       <a id="abLinkM4b" href="#" target="_blank" class="btn btn-secondary btn-sm hidden">📚 Tải M4B (Có mục lục chương)</a>
                       <a id="abLinkZip" href="#" target="_blank" class="btn btn-outline-sm hidden">📦 Tải ZIP từng chương</a>
+                      <a id="abLinkSrt" href="#" target="_blank" class="btn btn-ghost-sm hidden" title="Tải phụ đề SRT cho chương đang phát">⬇ .SRT</a>
+                      <a id="abLinkVtt" href="#" target="_blank" class="btn btn-ghost-sm hidden" title="Tải phụ đề WebVTT cho chương đang phát">⬇ .VTT</a>
                     </div>
                   </div>
 
                   <div class="ab-playlist-wrap">
                     <div class="ab-playlist-header">
                       <strong>Mục lục Sách nói (<span id="abChaptersCount">0</span> chương)</strong>
-                      <span class="text-muted text-xs">Bấm vào chương bất kỳ để phát — tự chuyển chương kế tiếp</span>
+                      <span class="text-muted text-xs">Bấm chương để nghe · tự nhớ vị trí &amp; chuyển chương</span>
                     </div>
                     <div id="abChapterList" class="ab-chapter-list"></div>
                   </div>
                 </div>
 
+                <!-- Khung Đọc Đuổi Theo Chữ (Read-Along / Karaoke Sync — Speechify / Audible style) -->
+                <div id="abReadAlongCard" class="ab-readalong-card hidden">
+                  <div class="ab-readalong-header">
+                    <div>
+                      <strong>📖 Đọc Đuổi Theo Chữ (Read-Along Sync)</strong>
+                      <span class="text-muted text-xs"> — Bấm vào bất kỳ câu nào để nhảy audio tới đúng chỗ đó</span>
+                    </div>
+                    <div class="ab-readalong-tools">
+                      <button type="button" id="btnAbJumpToActive" class="btn btn-primary btn-sm hidden">↓ Quay về câu đang đọc</button>
+                      <label class="check-label text-xs">
+                        <input type="checkbox" id="abAutoScrollSyncCheckbox" checked />
+                        <span>Tự cuộn</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div id="abReadAlongBody" class="ab-readalong-body">
+                    <div class="preview-empty-hint">Đang tải dữ liệu đồng bộ chữ cho chương này...</div>
+                  </div>
+                </div>
+
+                <!-- Danh sách Bookmark & Ghi chú theo thời điểm -->
+                <div id="abBookmarksCard" class="ab-bookmarks-card hidden">
+                  <div class="ab-readalong-header">
+                    <strong>🔖 Dấu trang &amp; Ghi chú Sách nói</strong>
+                    <button type="button" id="btnAbExportBookmarks" class="btn btn-ghost-sm" title="Sao chép toàn bộ bookmark &amp; trích đoạn dạng Markdown">📋 Copy Markdown</button>
+                  </div>
+                  <div id="abBookmarksList" class="ab-bookmarks-list"></div>
+                </div>
+
                 <div id="abEmptyState" class="preview-empty-hint">
-                  Hoàn tất dịch sách rồi bấm <strong>🎧 Tạo Sách nói ngay</strong> ở trên (hoặc bật <em>Tự động tạo Sách nói sau khi dịch</em>) để xuất bản MP3, M4B có mục lục chương và nghe trực tiếp tại đây.
+                  Hoàn tất dịch sách rồi bấm <strong>⚡ Thử Chương 1</strong> (chỉ ~15 giây) hoặc <strong>🎧 Tạo Sách nói ngay</strong> ở trên để trải nghiệm giọng đọc nhấn nhá chuẩn phòng thu, Đọc theo chữ (Read-Along), Hẹn giờ tắt và xuất MP3/M4B/ZIP.
                 </div>
               </div>
             </div>
@@ -1039,11 +1156,15 @@
             <div class="field-block">
               <label for="settingTtsProviderSelect">Nguồn giọng đọc mặc định</label>
               <select id="settingTtsProviderSelect" class="input-select">
-                <option value="google_tts" selected>Google Voice Tiếng Việt (Ổn định 100% · Miễn phí)</option>
-                <option value="edge">Edge TTS (Microsoft Neural — tự dự phòng Google)</option>
-                <option value="gemini">Google Gemini TTS (Studio Neural)</option>
-                <option value="openai">OpenAI TTS / Gateway (/audio/speech)</option>
-                <option value="elevenlabs">ElevenLabs Studio</option>
+                <option value="gemini">Google Gemini 3.8 TTS (9.5/10 · Nhấn nhá cảm xúc · Có Free Tier)</option>
+                <option value="vieneu">VieNeu v4 Cloud (9.3/10 · Giọng Việt 3 miền · ~15k–24kđ/cuốn)</option>
+                <option value="vbee">Vbee Studio TTS (9.5/10 · Chuẩn Fonos / Voiz FM · SSML)</option>
+                <option value="azure">Azure Speech Chính Chủ (500k ký tự/tháng Free · Full SSML)</option>
+                <option value="fpt">FPT.AI TTS v5 (100k ký tự/tháng Free · Giọng Việt bản xứ)</option>
+                <option value="elevenlabs">ElevenLabs v3 / Flash v2.5 (9.2/10 · Kịch tính)</option>
+                <option value="openai">OpenAI TTS / Gateway (gpt-4o-mini-tts)</option>
+                <option value="edge">Edge TTS (Microsoft Neural miễn phí — tự dự phòng)</option>
+                <option value="google_tts" selected>Google Voice Dự phòng (0-Key · Có ngắt nhịp)</option>
               </select>
             </div>
 
@@ -1064,17 +1185,27 @@
           <div id="ttsStudioApiRow" class="tts-settings-grid hidden" style="margin-top: 0.5rem;">
             <div class="field-block">
               <label for="settingTtsModelInput">TTS Model (để trống = mặc định)</label>
-              <input type="text" id="settingTtsModelInput" class="input-text mono" placeholder="VD: tts-1-hd / gemini-3.8-flash-tts / eleven_multilingual_v2" />
+              <input type="text" id="settingTtsModelInput" class="input-text mono" placeholder="VD: gemini-3.8-flash-tts / eleven_v3 / gpt-4o-mini-tts" />
             </div>
 
             <div class="field-block">
-              <label for="settingTtsApiKeyInput">TTS API Key riêng (để trống = dùng lại Kho 1/2)</label>
-              <input type="password" id="settingTtsApiKeyInput" class="input-text mono" placeholder="Để trống sẽ tự dùng key OpenAI/Gemini ở trên" />
+              <label for="settingTtsApiKeyInput">TTS API Key riêng (để trống = dùng lại Kho 1/2 hoặc Env)</label>
+              <input type="password" id="settingTtsApiKeyInput" class="input-text mono" placeholder="Dán key Gemini / VieNeu / Vbee / Azure / FPT / ElevenLabs..." />
             </div>
 
             <div class="field-block">
               <label for="settingTtsBaseUrlInput">TTS Base URL (tùy chọn)</label>
               <input type="text" id="settingTtsBaseUrlInput" class="input-text mono" placeholder="Mặc định theo nhà cung cấp" />
+            </div>
+
+            <div class="field-block hidden" id="ttsAzureRegionField">
+              <label for="settingTtsAzureRegionInput">Azure Speech Region</label>
+              <input type="text" id="settingTtsAzureRegionInput" class="input-text mono" placeholder="eastasia" value="eastasia" />
+            </div>
+
+            <div class="field-block hidden" id="ttsVbeeAppIdField">
+              <label for="settingTtsVbeeAppIdInput">Vbee App ID</label>
+              <input type="text" id="settingTtsVbeeAppIdInput" class="input-text mono" placeholder="Nhập App-Id của Vbee Studio" />
             </div>
           </div>
 
@@ -1112,9 +1243,31 @@
     </div>
   </div>
 
+  <!-- PERSISTENT BOTTOM MINI-PLAYER DOCK (AUDIBLE / AUDIOBOOKSHELF STYLE) -->
+  <div id="abMiniPlayer" class="ab-mini-player hidden" role="region" aria-label="Trình phát sách nói thu nhỏ">
+    <div class="ab-mini-info">
+      <span class="ab-mini-icon">🎧</span>
+      <div class="ab-mini-text">
+        <div id="abMiniTitle" class="ab-mini-title">Sách nói</div>
+        <div id="abMiniSub" class="ab-mini-sub">Chương 1</div>
+      </div>
+    </div>
+    <div class="ab-mini-controls">
+      <button type="button" id="btnAbMiniBack" class="btn btn-ghost-sm" title="-15s">⏪ 15s</button>
+      <button type="button" id="btnAbMiniPlayPause" class="btn btn-primary btn-sm" title="Phát / Tạm dừng (Space)">▶</button>
+      <button type="button" id="btnAbMiniFwd" class="btn btn-ghost-sm" title="+30s">30s ⏩</button>
+      <span id="abMiniTime" class="text-xs mono text-muted">00:00 / 00:00</span>
+    </div>
+    <div class="ab-mini-right">
+      <button type="button" id="btnAbMiniOpenStudio" class="btn btn-secondary btn-sm">Mở Sách nói</button>
+      <button type="button" id="btnAbMiniClose" class="btn btn-ghost-sm" title="Dừng &amp; đóng trình phát thu nhỏ">✕</button>
+    </div>
+  </div>
+
   <!-- TOAST CONTAINER -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="assets/app.js?v=20261228c"></script>
+  <script src="assets/audiobook_player.js?v=20261229f"></script>
+  <script src="assets/app.js?v=20261229f"></script>
 </body>
 </html>

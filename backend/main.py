@@ -24,9 +24,15 @@ from . import jobs_store
 from .audiobook import (
     AudiobookConfig,
     AudioChunkCache,
+    MOOD_STYLE_PRESETS as TTS_MOOD_PRESETS,
     PROVIDER_INFO as TTS_PROVIDER_INFO,
     VOICE_CATALOG as TTS_VOICE_CATALOG,
     build_audiobook,
+    build_chapter_outline,
+    cues_to_srt,
+    cues_to_vtt,
+    extract_book_chapters,
+    extract_opening_excerpt,
     ffmpeg_available,
     synthesize_sample,
 )
@@ -133,6 +139,8 @@ def _load_saved_settings() -> LLMConfig:
         ).strip(),
         tts_model=(os.environ.get("BTH_TTS_MODEL") or "").strip(),
         tts_api_key=(os.environ.get("BTH_TTS_API_KEY") or "").strip(),
+        tts_azure_region=(os.environ.get("BTH_AZURE_SPEECH_REGION") or "eastasia").strip(),
+        tts_vbee_app_id=(os.environ.get("BTH_VBEE_APP_ID") or "").strip(),
     )
 
 
@@ -2011,10 +2019,17 @@ def _build_audiobook_config_from_llm(
         "model": cfg.tts_model or "",
         "api_key": cfg.tts_api_key or "",
         "base_url": cfg.tts_base_url or "",
-        "rate": cfg.tts_rate or 1.0,
+        "azure_region": getattr(cfg, "tts_azure_region", "eastasia") or "eastasia",
+        "vbee_app_id": getattr(cfg, "tts_vbee_app_id", "") or "",
+        "rate": cfg.tts_rate or 0.95,
         "target_lang_code": cfg.target_lang_code or "vi",
         "clean_script": cfg.tts_clean_script,
         "strip_citations": cfg.tts_strip_citations,
+        "strip_english_gloss": getattr(cfg, "tts_strip_english_gloss", False),
+        "narration_mood": getattr(cfg, "tts_narration_mood", "storytelling") or "storytelling",
+        "pacing": getattr(cfg, "tts_pacing", "standard") or "standard",
+        "mastering": getattr(cfg, "tts_mastering", "studio") or "studio",
+        "chapter_chime": getattr(cfg, "tts_chapter_chime", True),
     }
     if override and isinstance(override, dict):
         ov = dict(override)
@@ -2042,14 +2057,24 @@ def _build_audiobook_config_from_llm(
             "model",
             "api_key",
             "base_url",
+            "azure_region",
+            "vbee_app_id",
             "rate",
             "pitch",
             "target_lang_code",
             "clean_script",
             "strip_citations",
+            "strip_english_gloss",
             "announce_chapters",
+            "narration_mood",
+            "pacing",
+            "mastering",
+            "chapter_chime",
             "export_m4b",
             "export_chapter_zip",
+            "chapter_indices",
+            "resume",
+            "generate_sync",
             "concurrency",
             "style_instruction",
         ):
@@ -2115,26 +2140,38 @@ async def _run_audiobook_for_job(
     lang_tag = (job.get("target_lang_code") or ab_cfg.target_lang_code or "vi").lower()
     cover_source = job.get("input_file_path") if job.get("input_file_path") and Path(str(job["input_file_path"])).is_file() else str(src_path)
 
+    prev_ab = job.get("audiobook") if isinstance(job.get("audiobook"), dict) else {}
+    keep_chapters = (
+        list(prev_ab.get("chapters") or [])
+        if (ab_cfg.resume and prev_ab.get("config_fingerprint") == ab_cfg.audio_fingerprint())
+        else []
+    )
     ab_state: Dict[str, Any] = {
         "status": "extracting",
         "provider": ab_cfg.provider,
         "model": ab_cfg.effective_model(),
         "voice": ab_cfg.effective_voice(),
         "rate": ab_cfg.rate,
+        "narration_mood": ab_cfg.narration_mood,
+        "pacing": ab_cfg.pacing,
+        "mastering": ab_cfg.mastering,
+        "chapter_chime": ab_cfg.chapter_chime,
         "clean_script": ab_cfg.clean_script,
         "strip_citations": ab_cfg.strip_citations,
+        "strip_english_gloss": ab_cfg.strip_english_gloss,
+        "config_fingerprint": ab_cfg.audio_fingerprint(),
         "progress": 0.0,
         "done_chunks": 0,
         "total_chunks": 0,
-        "chapters_done": 0,
-        "total_chapters": 0,
+        "chapters_done": sum(1 for c in keep_chapters if c.get("status") == "ready"),
+        "total_chapters": len(keep_chapters),
         "current_chapter": "",
         "eta_seconds": None,
-        "total_duration_sec": 0.0,
+        "total_duration_sec": float(prev_ab.get("total_duration_sec") or 0.0) if keep_chapters else 0.0,
         "ffmpeg_available": ffmpeg_available(),
-        "chapters": [],
-        "outputs": {},
-        "output_files": {},
+        "chapters": keep_chapters,
+        "outputs": dict(prev_ab.get("outputs") or {}) if keep_chapters else {},
+        "output_files": dict(prev_ab.get("output_files") or {}) if keep_chapters else {},
         "error": None,
         "started_at": time.time(),
         "finished_at": None,
@@ -2241,15 +2278,26 @@ class AudiobookRequest(BaseModel):
     model: Optional[str] = None
     api_key: Optional[str] = None
     base_url: Optional[str] = None
+    azure_region: Optional[str] = None
+    vbee_app_id: Optional[str] = None
     rate: Optional[float] = None
     pitch: Optional[str] = None
     target_lang_code: Optional[str] = None
     clean_script: Optional[bool] = None
     strip_citations: Optional[bool] = None
+    strip_english_gloss: Optional[bool] = None
     announce_chapters: Optional[bool] = None
+    narration_mood: Optional[str] = None
+    pacing: Optional[str] = None
+    mastering: Optional[str] = None
+    chapter_chime: Optional[bool] = None
     export_m4b: Optional[bool] = None
     export_chapter_zip: Optional[bool] = None
+    chapter_indices: Optional[List[int]] = None
+    resume: Optional[bool] = None
+    generate_sync: Optional[bool] = None
     concurrency: Optional[int] = None
+    style_instruction: Optional[str] = None
 
 
 class AudiobookPreviewRequest(BaseModel):
@@ -2258,29 +2306,41 @@ class AudiobookPreviewRequest(BaseModel):
     model: Optional[str] = None
     api_key: Optional[str] = None
     base_url: Optional[str] = None
+    azure_region: Optional[str] = None
+    vbee_app_id: Optional[str] = None
     rate: Optional[float] = None
+    narration_mood: Optional[str] = None
+    pacing: Optional[str] = None
     target_lang_code: Optional[str] = None
     text: Optional[str] = None
+    job_id: Optional[str] = None
 
 
 @app.get("/api/audiobook/voices")
 async def api_audiobook_voices() -> Dict[str, Any]:
     has_tts_key = bool((GLOBAL_SETTINGS.tts_api_key or "").strip())
     has_gw_key = bool(GLOBAL_SETTINGS.api_keys)
-    has_gm_key = bool(GLOBAL_SETTINGS.gemini_api_keys)
+    has_gm_key = bool(GLOBAL_SETTINGS.gemini_api_keys) or bool(
+        (os.environ.get("BTH_GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY") or "").strip()
+    )
     gw_url = (GLOBAL_SETTINGS.base_url or "").lower()
     is_official_openai = "api.openai.com" in gw_url or not gw_url
     provider_ready = {
-        "google_tts": True,
-        "edge": True,
-        "openai": has_tts_key or (has_gw_key and is_official_openai),
         "gemini": has_tts_key or has_gm_key,
-        "elevenlabs": has_tts_key,
+        "vieneu": has_tts_key or bool((os.environ.get("BTH_VIENEU_API_KEY") or "").strip()),
+        "vbee": has_tts_key or bool((os.environ.get("BTH_VBEE_API_KEY") or "").strip()),
+        "azure": has_tts_key or bool((os.environ.get("BTH_AZURE_SPEECH_KEY") or "").strip()),
+        "fpt": has_tts_key or bool((os.environ.get("BTH_FPT_API_KEY") or "").strip()),
+        "elevenlabs": has_tts_key or bool((os.environ.get("BTH_ELEVENLABS_API_KEY") or "").strip()),
+        "openai": has_tts_key or bool((os.environ.get("BTH_OPENAI_TTS_API_KEY") or "").strip()) or (has_gw_key and is_official_openai),
+        "edge": True,
+        "google_tts": True,
     }
     return {
         "ok": True,
         "providers": TTS_PROVIDER_INFO,
         "voices": TTS_VOICE_CATALOG,
+        "moods": {k: {"id": k, "label": v["label"]} for k, v in TTS_MOOD_PRESETS.items()},
         "provider_ready": provider_ready,
         "ffmpeg_available": ffmpeg_available(),
     }
@@ -2290,7 +2350,24 @@ async def api_audiobook_voices() -> Dict[str, Any]:
 async def api_audiobook_preview(req: Optional[AudiobookPreviewRequest] = None) -> Response:
     ov = req.model_dump(exclude_none=True) if req else {}
     sample_text = ov.pop("text", "")
+    preview_job_id = ov.pop("job_id", None)
     ab_cfg = _build_audiobook_config_from_llm(GLOBAL_SETTINGS, ov)
+
+    # Real-Book Excerpt Audition: if job_id is given and no custom text, preview the book's actual opening!
+    if not sample_text and preview_job_id and preview_job_id in JOBS:
+        src_p = _pick_audiobook_source_path(JOBS[preview_job_id])
+        if src_p:
+            try:
+                sample_text = await asyncio.to_thread(
+                    extract_opening_excerpt,
+                    str(src_p),
+                    clean_script=ab_cfg.clean_script,
+                    strip_citations=ab_cfg.strip_citations,
+                    max_chars=340,
+                )
+            except Exception as exc:
+                logger.debug("Opening excerpt extraction fallback: %s", exc)
+
     tts_cache = AudioChunkCache(str(STORAGE_DIR / "tts_cache"))
     try:
         audio_bytes, audio_ext = await synthesize_sample(
@@ -2308,6 +2385,54 @@ async def api_audiobook_preview(req: Optional[AudiobookPreviewRequest] = None) -
         raise HTTPException(status_code=400, detail=str(exc))
     media_type = "audio/wav" if audio_ext == "wav" else "audio/mpeg"
     return Response(content=audio_bytes, media_type=media_type)
+
+
+@app.get("/api/jobs/{job_id}/audiobook/outline")
+async def api_job_audiobook_outline(job_id: str) -> Dict[str, Any]:
+    """Return chapter outline, estimated durations, and ready/pending state before generating."""
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình dịch này.")
+    src_paths = _pick_audiobook_source_paths(job)
+    if not src_paths:
+        raise HTTPException(status_code=400, detail="Chưa có file bản dịch để xem mục lục sách nói.")
+    ab = job.get("audiobook") if isinstance(job.get("audiobook"), dict) else {}
+    rate = float(ab.get("rate") or GLOBAL_SETTINGS.tts_rate or 0.95)
+    chapters: List[Any] = []
+    for p in src_paths:
+        try:
+            chapters = await asyncio.to_thread(
+                extract_book_chapters,
+                str(p),
+                clean_script=bool(ab.get("clean_script", True)),
+                strip_citations=bool(ab.get("strip_citations", False)),
+            )
+            if chapters:
+                break
+        except Exception:
+            continue
+    outline = build_chapter_outline(chapters, rate=rate)
+    ready_by_idx = {
+        int(c.get("index") or 0): c
+        for c in (ab.get("chapters") or [])
+        if isinstance(c, dict) and c.get("status") == "ready"
+    }
+    for item in outline:
+        r_ch = ready_by_idx.get(item["index"])
+        item["status"] = "ready" if r_ch else "pending"
+        if r_ch:
+            item["duration_sec"] = r_ch.get("duration_sec", item["est_duration_sec"])
+            item["has_sync"] = bool(r_ch.get("has_sync"))
+    total_chars = sum(int(i["char_count"]) for i in outline)
+    total_est = round(sum(float(i["est_duration_sec"]) for i in outline), 1)
+    return {
+        "ok": True,
+        "job_id": job_id,
+        "total_chapters": len(outline),
+        "total_chars": total_chars,
+        "total_est_duration_sec": total_est,
+        "chapters": outline,
+    }
 
 
 @app.post("/api/jobs/{job_id}/audiobook")
@@ -2349,25 +2474,37 @@ async def api_start_job_audiobook(
         except Exception:
             pass
 
+    prev_ab = job.get("audiobook") if isinstance(job.get("audiobook"), dict) else {}
+    keep_chapters = (
+        list(prev_ab.get("chapters") or [])
+        if (ab_cfg.resume and prev_ab.get("config_fingerprint") == ab_cfg.audio_fingerprint())
+        else []
+    )
     job["audiobook"] = {
         "status": "queued",
         "provider": ab_cfg.provider,
         "model": ab_cfg.effective_model(),
         "voice": ab_cfg.effective_voice(),
         "rate": ab_cfg.rate,
+        "narration_mood": ab_cfg.narration_mood,
+        "pacing": ab_cfg.pacing,
+        "mastering": ab_cfg.mastering,
+        "chapter_chime": ab_cfg.chapter_chime,
         "clean_script": ab_cfg.clean_script,
         "strip_citations": ab_cfg.strip_citations,
+        "strip_english_gloss": ab_cfg.strip_english_gloss,
+        "config_fingerprint": ab_cfg.audio_fingerprint(),
         "progress": 0.0,
         "done_chunks": 0,
         "total_chunks": 0,
-        "chapters_done": 0,
-        "total_chapters": 0,
+        "chapters_done": sum(1 for c in keep_chapters if c.get("status") == "ready"),
+        "total_chapters": len(keep_chapters),
         "current_chapter": "",
-        "total_duration_sec": 0.0,
+        "total_duration_sec": float(prev_ab.get("total_duration_sec") or 0.0) if keep_chapters else 0.0,
         "ffmpeg_available": ffmpeg_available(),
-        "chapters": [],
-        "outputs": {},
-        "output_files": {},
+        "chapters": keep_chapters,
+        "outputs": dict(prev_ab.get("outputs") or {}) if keep_chapters else {},
+        "output_files": dict(prev_ab.get("output_files") or {}) if keep_chapters else {},
         "error": None,
         "message": "Đang xếp hàng tạo sách nói...",
     }
@@ -2426,6 +2563,46 @@ async def api_stream_audiobook_chapter(job_id: str, chapter_index: int) -> FileR
     if target.parent != chapters_root or not target.is_file():
         raise HTTPException(status_code=404, detail="File âm thanh chương không tồn tại.")
     return FileResponse(path=str(target), media_type="audio/mpeg")
+
+
+def _resolve_chapter_sync_file(job_id: str, chapter_index: int) -> Path:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
+    ab = job.get("audiobook") or {}
+    chapters = ab.get("chapters") or []
+    match = next((c for c in chapters if int(c.get("index") or 0) == chapter_index), None)
+    if not match or not match.get("sync_filename"):
+        raise HTTPException(status_code=404, detail="Chương này chưa có dữ liệu đồng bộ chữ (Read-Along).")
+    chapters_root = (OUTPUTS_DIR / "audiobooks" / Path(job_id).name / "chapters").resolve()
+    target = (chapters_root / Path(str(match["sync_filename"])).name).resolve()
+    if target.parent != chapters_root or not target.is_file():
+        raise HTTPException(status_code=404, detail="File đồng bộ chữ không tồn tại.")
+    return target
+
+
+@app.get("/api/audio/{job_id}/chapter/{chapter_index}/sync")
+async def api_audiobook_chapter_sync(job_id: str, chapter_index: int) -> JSONResponse:
+    target = _resolve_chapter_sync_file(job_id, chapter_index)
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Không đọc được file đồng bộ: {exc}")
+    return JSONResponse(content=data)
+
+
+@app.get("/api/audio/{job_id}/chapter/{chapter_index}/subtitles.{fmt}")
+async def api_audiobook_chapter_subtitles(job_id: str, chapter_index: int, fmt: str) -> Response:
+    fmt_l = (fmt or "srt").strip().lower()
+    if fmt_l not in ("srt", "vtt"):
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ định dạng phụ đề .srt hoặc .vtt.")
+    target = _resolve_chapter_sync_file(job_id, chapter_index)
+    data = json.loads(target.read_text(encoding="utf-8"))
+    cues = data.get("cues") or []
+    text_out = cues_to_vtt(cues) if fmt_l == "vtt" else cues_to_srt(cues)
+    media = "text/vtt; charset=utf-8" if fmt_l == "vtt" else "application/x-subrip; charset=utf-8"
+    headers = {"Content-Disposition": f'attachment; filename="chapter_{chapter_index:02d}.{fmt_l}"'}
+    return Response(content=text_out, media_type=media, headers=headers)
 
 
 @app.get("/api/cache/stats")

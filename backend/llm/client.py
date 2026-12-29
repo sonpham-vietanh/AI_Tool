@@ -110,9 +110,16 @@ class LLMConfig(BaseModel):
     tts_model: str = Field(default="")
     tts_api_key: str = Field(default="")
     tts_base_url: str = Field(default="")
-    tts_rate: float = Field(default=1.0, ge=0.6, le=1.6)
+    tts_azure_region: str = Field(default="eastasia")
+    tts_vbee_app_id: str = Field(default="")
+    tts_rate: float = Field(default=0.95, ge=0.6, le=1.6)
     tts_clean_script: bool = Field(default=True)
     tts_strip_citations: bool = Field(default=False)
+    tts_strip_english_gloss: bool = Field(default=False)
+    tts_narration_mood: str = Field(default="storytelling")
+    tts_pacing: str = Field(default="standard")
+    tts_mastering: str = Field(default="studio")
+    tts_chapter_chime: bool = Field(default=True)
 
     @field_validator("api_keys", "gemini_api_keys", mode="before")
     @classmethod

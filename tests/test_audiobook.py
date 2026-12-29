@@ -449,7 +449,7 @@ if conftest.MAIN_IMPORT_ERROR is None:
         )
         switched = m._build_audiobook_config_from_llm(cfg, {"provider": "openai", "voice": "nova"})
         assert switched.provider == "openai"
-        assert switched.effective_model() == "tts-1-hd"
+        assert switched.effective_model() == "gpt-4o-mini-tts"
         assert switched.base_url == ""
         assert switched.effective_voice() == "nova"
 
@@ -610,3 +610,151 @@ def test_audiobook_falls_back_to_docx_when_pdf_has_no_text(tmp_path):
     assert res["status"] == "completed"
     assert res["total_chapters"] == 1
     assert res["chapters"][0]["title"] == "Chương 1: Dự phòng"
+
+
+def test_narration_director_vietnamese_tn_and_breath_pacing():
+    from backend.audiobook.narration_director import (
+        build_chapter_narration_segments,
+        normalize_vietnamese_for_speech,
+        split_into_breath_groups,
+    )
+
+    norm = normalize_vietnamese_for_speech(
+        "Phần IV: Vào lúc 15h30 ngày 25/12/2026 tại TP.HCM, TS. Lan cho biết tỷ lệ tăng 10-15% (active learning) với chi phí 50.000đ[1]",
+        lang_code="vi",
+        strip_english_gloss=True,
+    )
+    assert "Phần bốn" in norm
+    assert "15 giờ 30 phút" in norm
+    assert "ngày 25 tháng 12 năm 2026" in norm
+    assert "Thành phố Hồ Chí Minh" in norm
+    assert "Tiến sĩ Lan" in norm
+    assert "từ 10 đến 15 phần trăm" in norm
+    assert "50.000 đồng" in norm
+    assert "active learning" not in norm
+    assert "[1]" not in norm
+    assert norm.endswith(".")
+
+    long_sentence = (
+        "Trong môi trường giáo dục mầm non hiện đại, việc xây dựng mối quan hệ tin cậy giữa giáo viên và trẻ nhỏ, "
+        "kết hợp với quan sát tinh tế từng nhu cầu cảm xúc hàng ngày, giúp trẻ hình thành năng lực tự điều chỉnh "
+        "và niềm hứng thú khám phá lâu dài trong suốt những năm đầu đời."
+    )
+    beats = split_into_breath_groups(long_sentence, max_words=24)
+    assert len(beats) >= 2
+    assert all(b.endswith((".", "!", "?", "…")) for b in beats)
+
+    segs = build_chapter_narration_segments(
+        "Chương 1: Khởi đầu",
+        ["Đoạn một ngắn gọn.", "Đoạn hai tiếp nối mạch ý."],
+        pacing="relaxed",
+    )
+    assert segs[0].kind == "CHAPTER_TITLE"
+    assert segs[0].pause_after_ms > 1800
+    assert segs[1].is_paragraph_end and segs[1].pause_after_ms > 1100
+
+
+def test_azure_ssml_and_new_provider_defaults(tmp_path):
+    from backend.audiobook.tts_engines import _build_ssml_for_azure
+
+    ssml = _build_ssml_for_azure(
+        "Câu một rất ấm áp — có điểm nhấn. Câu hai rõ ràng.",
+        "vi-VN-HoaiMyNeural",
+        "-6%",
+        "-1Hz",
+        "standard",
+    )
+    assert "<speak " in ssml and "<voice name=\"vi-VN-HoaiMyNeural\">" in ssml
+    assert "<break time=" in ssml and "<prosody rate=\"-6%\"" in ssml
+
+    assert AudiobookConfig(provider="elevenlabs").effective_model() == "eleven_v3"
+    assert AudiobookConfig(provider="gemini").effective_model() == "gemini-3.8-flash-tts"
+    for prov in ("vieneu", "vbee", "azure", "fpt"):
+        with pytest.raises(RuntimeError, match="API Key"):
+            run(synthesize_text("Xin chào", AudiobookConfig(provider=prov, api_key=""), cache=AudioChunkCache(str(tmp_path))))
+
+
+def test_incremental_ch1_then_resume_skips_completed_and_sync_api(tmp_path):
+    from backend.audiobook.sync_timings import cues_to_srt, cues_to_vtt
+
+    src = tmp_path / "book.md"
+    src.write_text(
+        "# Chương 1: Khởi đầu\n\nCâu một chương một. Câu hai chương một.\n\n"
+        "# Chương 2: Tiếp theo\n\nCâu một chương hai. Câu hai chương hai.\n",
+        encoding="utf-8",
+    )
+    out_dir = tmp_path / "out"
+    out_dir.mkdir()
+    wav_sample = make_sine_wav(0.18, 440.0)
+    calls = []
+
+    async def fake_synth(text, cfg):
+        calls.append(text)
+        if ffmpeg_available():
+            return wav_sample, "wav"
+        return b"ID3\x03\x00\x00\x00\x00\x00\x00" + b"\xff\xfb\x90\x00" * 64, "mp3"
+
+    # Step 1: Test-generate Chapter 1 ONLY
+    res1 = run(
+        build_audiobook(
+            input_path=str(src),
+            outputs_dir=str(out_dir),
+            job_id="inc_job_1",
+            book_title="Sách Tăng Tiến",
+            slug="sach_tang_tien",
+            lang_tag="vi",
+            config=AudiobookConfig(
+                provider="google_tts",
+                voice="vi",
+                chapter_indices=[1],
+                resume=True,
+                generate_sync=True,
+                mastering="fast",
+                chapter_chime=False,
+            ),
+            synthesizer=fake_synth,
+        )
+    )
+    assert res1["status"] == "partial"
+    assert res1["is_partial"] is True
+    assert res1["remaining_chapters"] == [2]
+    assert res1["chapters"][0]["status"] == "ready"
+    assert res1["chapters"][1]["status"] == "pending"
+    assert res1["chapters"][0]["has_sync"] is True
+    ch1_calls = len(calls)
+    assert ch1_calls == 2  # title + body of Ch 1 only!
+
+    sync_file = out_dir / "audiobooks" / "inc_job_1" / "chapters" / res1["chapters"][0]["sync_filename"]
+    assert sync_file.is_file()
+    sync_data = json.loads(sync_file.read_text(encoding="utf-8"))
+    assert len(sync_data["cues"]) >= 2
+    assert "-->" in cues_to_srt(sync_data["cues"])
+    assert cues_to_vtt(sync_data["cues"]).startswith("WEBVTT")
+
+    # Step 2: Resume remaining chapters — Ch 1 MUST be skipped (0 extra synth calls for Ch 1)!
+    res2 = run(
+        build_audiobook(
+            input_path=str(src),
+            outputs_dir=str(out_dir),
+            job_id="inc_job_1",
+            book_title="Sách Tăng Tiến",
+            slug="sach_tang_tien",
+            lang_tag="vi",
+            config=AudiobookConfig(
+                provider="google_tts",
+                voice="vi",
+                chapter_indices=None,
+                resume=True,
+                generate_sync=True,
+                mastering="fast",
+                chapter_chime=False,
+            ),
+            synthesizer=fake_synth,
+        )
+    )
+    assert res2["status"] == "completed"
+    assert res2["is_partial"] is False
+    assert len(calls) == ch1_calls + 2  # ONLY Ch 2 synthesized!
+    assert "mp3" in res2["outputs"] and "chapters_zip" in res2["outputs"]
+    if ffmpeg_available():
+        assert "m4b" in res2["outputs"]

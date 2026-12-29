@@ -666,15 +666,19 @@
     const ttsProv = appSettings.tts_provider || "edge";
     if (el("settingTtsProviderSelect")) el("settingTtsProviderSelect").value = ttsProv;
     populateTtsVoiceSelect(el("settingTtsVoiceSelect"), ttsProv, appSettings.tts_voice);
-    if (el("settingTtsRateRange")) el("settingTtsRateRange").value = appSettings.tts_rate || 1.0;
-    if (el("settingTtsRateVal")) el("settingTtsRateVal").textContent = `${Number(appSettings.tts_rate || 1.0).toFixed(2).replace(/\.00$/, ".0")}x`;
+    if (el("settingTtsRateRange")) el("settingTtsRateRange").value = appSettings.tts_rate || 0.95;
+    if (el("settingTtsRateVal")) el("settingTtsRateVal").textContent = `${Number(appSettings.tts_rate || 0.95).toFixed(2).replace(/\.00$/, ".0")}x`;
     if (el("settingTtsModelInput")) el("settingTtsModelInput").value = appSettings.tts_model || "";
     if (el("settingTtsApiKeyInput")) el("settingTtsApiKeyInput").value = appSettings.tts_api_key || "";
     if (el("settingTtsBaseUrlInput")) el("settingTtsBaseUrlInput").value = appSettings.tts_base_url || "";
+    if (el("settingTtsAzureRegionInput")) el("settingTtsAzureRegionInput").value = appSettings.tts_azure_region || "eastasia";
+    if (el("settingTtsVbeeAppIdInput")) el("settingTtsVbeeAppIdInput").value = appSettings.tts_vbee_app_id || "";
     if (el("settingAutoAudiobookCheckbox")) el("settingAutoAudiobookCheckbox").checked = !!appSettings.auto_audiobook;
     if (el("settingTtsCleanScriptCheckbox")) el("settingTtsCleanScriptCheckbox").checked = appSettings.tts_clean_script !== false;
     if (el("settingTtsStripCitationsCheckbox")) el("settingTtsStripCitationsCheckbox").checked = !!appSettings.tts_strip_citations;
     el("ttsStudioApiRow")?.classList.toggle("hidden", ttsProv === "edge" || ttsProv === "google_tts");
+    el("ttsAzureRegionField")?.classList.toggle("hidden", ttsProv !== "azure");
+    el("ttsVbeeAppIdField")?.classList.toggle("hidden", ttsProv !== "vbee");
 
     // Also sync Studio Audiobook tab controls if untouched
     if (el("abProviderSelect") && !el("abProviderSelect").dataset.userTouched) {
@@ -682,14 +686,29 @@
       populateTtsVoiceSelect(el("abVoiceSelect"), ttsProv, appSettings.tts_voice);
     }
     if (el("abRateRange") && !el("abRateRange").dataset.userTouched) {
-      el("abRateRange").value = appSettings.tts_rate || 1.0;
-      if (el("abRateVal")) el("abRateVal").textContent = `${Number(appSettings.tts_rate || 1.0).toFixed(2).replace(/\.00$/, ".0")}x`;
+      el("abRateRange").value = appSettings.tts_rate || 0.95;
+      if (el("abRateVal")) el("abRateVal").textContent = `${Number(appSettings.tts_rate || 0.95).toFixed(2).replace(/\.00$/, ".0")}x`;
+    }
+    if (el("abMoodSelect") && !el("abMoodSelect").dataset.userTouched) {
+      el("abMoodSelect").value = appSettings.tts_narration_mood || "storytelling";
+    }
+    if (el("abPacingSelect") && !el("abPacingSelect").dataset.userTouched) {
+      el("abPacingSelect").value = appSettings.tts_pacing || "standard";
+    }
+    if (el("abMasteringSelect") && !el("abMasteringSelect").dataset.userTouched) {
+      el("abMasteringSelect").value = appSettings.tts_mastering || "studio";
+    }
+    if (el("abChapterChimeCheckbox") && !el("abChapterChimeCheckbox").dataset.userTouched) {
+      el("abChapterChimeCheckbox").checked = appSettings.tts_chapter_chime !== false;
     }
     if (el("abCleanScriptCheckbox") && !el("abCleanScriptCheckbox").dataset.userTouched) {
       el("abCleanScriptCheckbox").checked = appSettings.tts_clean_script !== false;
     }
     if (el("abStripCitationsCheckbox") && !el("abStripCitationsCheckbox").dataset.userTouched) {
       el("abStripCitationsCheckbox").checked = !!appSettings.tts_strip_citations;
+    }
+    if (el("abStripEnGlossCheckbox") && !el("abStripEnGlossCheckbox").dataset.userTouched) {
+      el("abStripEnGlossCheckbox").checked = !!appSettings.tts_strip_english_gloss;
     }
 
     const def = PROVIDER_DEFAULTS[pKey] || PROVIDER_DEFAULTS.openai;
@@ -740,7 +759,9 @@
       tts_model: (el("settingTtsModelInput")?.value || "").trim(),
       tts_api_key: (el("settingTtsApiKeyInput")?.value || "").trim(),
       tts_base_url: (el("settingTtsBaseUrlInput")?.value || "").trim(),
-      tts_rate: Number(el("settingTtsRateRange")?.value) || 1.0,
+      tts_azure_region: (el("settingTtsAzureRegionInput")?.value || "eastasia").trim(),
+      tts_vbee_app_id: (el("settingTtsVbeeAppIdInput")?.value || "").trim(),
+      tts_rate: Number(el("settingTtsRateRange")?.value) || 0.95,
       tts_clean_script: el("settingTtsCleanScriptCheckbox")
         ? !!el("settingTtsCleanScriptCheckbox").checked
         : true,
@@ -1686,10 +1707,13 @@
     }
   }
 
-  function playAudiobookChapter(job, chapterIdx, autoPlay = true) {
+  function playAudiobookChapter(job, chapterIdx, autoPlay = true, seekToSec = null) {
     const ab = job && job.audiobook;
-    const chapters = (ab && ab.chapters) || [];
-    const ch = chapters.find((c) => Number(c.index) === Number(chapterIdx)) || chapters[0];
+    const allChapters = (ab && ab.chapters) || [];
+    const readyChapters = allChapters.filter((c) => c.status === "ready" || c.filename);
+    const ch =
+      readyChapters.find((c) => Number(c.index) === Number(chapterIdx)) ||
+      readyChapters[0];
     if (!ch) return;
 
     abPlayingJobId = job.id;
@@ -1698,7 +1722,8 @@
     const audioEl = el("abAudioElement");
     if (audioEl) {
       const baseUrl = ch.url || `/api/audio/${encodeURIComponent(job.id)}/chapter/${ch.index}`;
-      const cacheVer = encodeURIComponent(String(ab.finished_at || ab.started_at || ab.voice || ""));
+      // Key cache-busting per chapter (ch.built_at || ch.filename) so finishing later chapters NEVER resets playback!
+      const cacheVer = encodeURIComponent(String(ch.built_at || ch.filename || ab.voice || ""));
       const targetUrl = cacheVer ? `${baseUrl}?v=${cacheVer}` : baseUrl;
       if (audioEl.getAttribute("data-src-url") !== targetUrl) {
         audioEl.src = targetUrl;
@@ -1706,6 +1731,9 @@
       }
       const spd = Number(el("abPlaybackSpeedSelect")?.value || 1);
       audioEl.playbackRate = spd;
+      if (window.BTHAudiobookPlayer) {
+        window.BTHAudiobookPlayer.onChapterLoaded(job, ch, seekToSec);
+      }
       if (autoPlay) {
         audioEl.play().catch(() => {});
       }
@@ -1725,6 +1753,7 @@
     const abStatus = (ab && ab.status) || "";
     const abRunning = ["queued", "extracting", "synthesizing", "packaging"].includes(abStatus);
     const chapters = (ab && Array.isArray(ab.chapters)) ? ab.chapters : [];
+    const readyChapters = chapters.filter((c) => c.status === "ready" || c.filename);
     const abOutputs = (ab && ab.outputs) || {};
 
     // Download Bar quick audio buttons
@@ -1752,19 +1781,26 @@
     const badge = el("audiobookTabBadge");
     if (badge) {
       if (abRunning) badge.textContent = `${Math.round(Number(ab.progress || 0))}%`;
-      else if (abStatus === "completed") badge.textContent = `${chapters.length} ch`;
+      else if (abStatus === "completed") badge.textContent = `${readyChapters.length} ch`;
+      else if (abStatus === "partial") badge.textContent = `${readyChapters.length}/${chapters.length} ch`;
       else if (abStatus === "failed") badge.textContent = "Lỗi";
       else badge.textContent = "--";
     }
 
-    // Start / Cancel buttons
+    // Start / Test Ch1 / Cancel buttons
     const btnStart = el("btnAbStart");
+    const btnTestCh1 = el("btnAbTestCh1");
     const btnCancel = el("btnAbCancel");
     if (btnCancel) btnCancel.classList.toggle("hidden", !abRunning);
+    if (btnTestCh1) {
+      btnTestCh1.disabled = abRunning || job.status !== "completed";
+    }
     if (btnStart) {
       btnStart.disabled = abRunning || job.status !== "completed";
       btnStart.textContent =
-        abStatus === "completed"
+        abStatus === "partial"
+          ? `▶ Tạo tiếp ${(ab.remaining_chapters || []).length || ""} chương còn lại`
+          : abStatus === "completed"
           ? "🔄 Tạo lại Sách nói (Giọng mới)"
           : abStatus === "interrupted" || abStatus === "cancelled" || abStatus === "failed"
           ? "▶ Tiếp tục / Tạo lại Sách nói"
@@ -1774,16 +1810,17 @@
     // Progress card
     const progCard = el("abProgressCard");
     if (progCard) {
-      const showProg = Boolean(ab && (abRunning || abStatus === "failed" || abStatus === "cancelled" || abStatus === "interrupted" || abStatus === "completed"));
+      const showProg = Boolean(ab && (abRunning || abStatus === "failed" || abStatus === "cancelled" || abStatus === "interrupted" || abStatus === "completed" || abStatus === "partial"));
       progCard.classList.toggle("hidden", !showProg);
       if (showProg) {
         const stBadge = el("abStatusBadge");
         if (stBadge) {
           const stMap = {
             queued: { t: "Đang xếp hàng", c: "status-running" },
-            extracting: { t: "Tách chương", c: "status-running" },
+            extracting: { t: "Chuẩn bị kịch bản", c: "status-running" },
             synthesizing: { t: "Đang thu âm", c: "status-running" },
             packaging: { t: "Đóng gói MP3/M4B", c: "status-running" },
+            partial: { t: "Đã xong thử nghiệm", c: "status-completed" },
             completed: { t: "Hoàn tất", c: "status-completed" },
             failed: { t: "Thất bại", c: "status-failed" },
             cancelled: { t: "Đã dừng", c: "status-cancelled" },
@@ -1799,7 +1836,7 @@
         if (el("abProgressFill")) el("abProgressFill").style.width = `${pct}%`;
         if (el("abChunksText")) {
           el("abChunksText").textContent = ab.total_chunks
-            ? `(${ab.done_chunks || 0}/${ab.total_chunks} đoạn · ${ab.chapters_done || 0}/${ab.total_chapters || 0} chương)`
+            ? `(${ab.done_chunks || 0}/${ab.total_chunks} nhịp · ${ab.chapters_done || 0}/${ab.total_chapters || 0} chương)`
             : "";
         }
         if (el("abEtaText")) {
@@ -1808,10 +1845,10 @@
       }
     }
 
-    // Built-in Player & Playlist
+    // Built-in Player & Progressive Playlist
     const playerCard = el("abPlayerCard");
     const emptyState = el("abEmptyState");
-    const hasPlayable = chapters.length > 0;
+    const hasPlayable = readyChapters.length > 0;
     if (playerCard) playerCard.classList.toggle("hidden", !hasPlayable);
     if (emptyState) emptyState.classList.toggle("hidden", hasPlayable || abRunning);
 
@@ -1820,9 +1857,10 @@
         el("abTotalDurationBadge").textContent = `Tổng: ${formatClock(ab.total_duration_sec || 0)}`;
       }
       if (el("abVoiceUsedText")) {
-        el("abVoiceUsedText").textContent = `${ab.provider || "edge"} · ${ab.voice || ""} · ${ab.rate || 1.0}x`;
+        const moodLbl = ab.narration_mood ? ` · ${ab.narration_mood}` : "";
+        el("abVoiceUsedText").textContent = `${ab.provider || "edge"} · ${ab.voice || ""} · ${ab.rate || 0.95}x${moodLbl}`;
       }
-      if (el("abChaptersCount")) el("abChaptersCount").textContent = String(chapters.length);
+      if (el("abChaptersCount")) el("abChaptersCount").textContent = `${readyChapters.length}/${chapters.length}`;
 
       const lkMp3 = el("abLinkMp3");
       const lkM4b = el("abLinkM4b");
@@ -1840,38 +1878,57 @@
         else lkZip.classList.add("hidden");
       }
 
-      const sig = `${job.id}|${ab.finished_at || ab.started_at || ""}|${ab.voice}|${chapters.map((c) => `${c.index}:${c.duration_sec}:${c.filename}`).join(",")}`;
+      const completedSet = window.BTHAudiobookPlayer ? window.BTHAudiobookPlayer.getCompletedSet(job.id) : new Set();
+      const sig = `${job.id}|${ab.voice}|${chapters.map((c) => `${c.index}:${c.status || "ready"}:${c.duration_sec}:${c.built_at || c.filename}`).join(",")}`;
       if (sig !== abRenderedSig) {
         abRenderedSig = sig;
         const listEl = el("abChapterList");
         if (listEl) {
           listEl.innerHTML = chapters
-            .map(
-              (c) => `
-              <button type="button" class="ab-chapter-item${
-                abPlayingJobId === job.id && abPlayingChapterIdx === Number(c.index) ? " is-playing" : ""
-              }" data-ch-idx="${c.index}">
-                <span class="ab-chapter-left">
-                  <span class="ab-chapter-num">${String(c.index).padStart(2, "0")}</span>
-                  <span class="ab-chapter-title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</span>
-                </span>
-                <span class="ab-chapter-dur">${formatClock(c.duration_sec || 0)}</span>
-              </button>
-            `
-            )
+            .map((c) => {
+              const isReady = c.status === "ready" || Boolean(c.filename);
+              const isSynth = c.status === "synthesizing";
+              const isDonePlayed = completedSet.has(Number(c.index));
+              const isCur = abPlayingJobId === job.id && abPlayingChapterIdx === Number(c.index);
+              const statusTag = isSynth
+                ? "⏳ Đang thu..."
+                : !isReady
+                ? `○ ~${formatClock(c.est_duration_sec || 0)}`
+                : `${isDonePlayed ? "✓ " : ""}${formatClock(c.duration_sec || 0)}`;
+              return `
+                <button type="button" class="ab-chapter-item${isCur ? " is-playing" : ""}${!isReady ? " is-pending" : ""}${isSynth ? " is-synthesizing" : ""}${isDonePlayed ? " is-completed-played" : ""}" data-ch-idx="${c.index}" data-ready="${isReady ? "1" : "0"}">
+                  <span class="ab-chapter-left">
+                    <span class="ab-chapter-num">${String(c.index).padStart(2, "0")}</span>
+                    <span class="ab-chapter-title" title="${escapeHtml(c.title)}">${escapeHtml(c.title)}</span>
+                  </span>
+                  <span class="ab-chapter-dur">${statusTag}</span>
+                </button>
+              `;
+            })
             .join("");
 
           listEl.querySelectorAll(".ab-chapter-item").forEach((btn) => {
             btn.addEventListener("click", () => {
               const curJob = jobsList.find((j) => j.id === activeJobId);
-              if (curJob) playAudiobookChapter(curJob, Number(btn.getAttribute("data-ch-idx")), true);
+              if (!curJob) return;
+              const idx = Number(btn.getAttribute("data-ch-idx"));
+              if (btn.getAttribute("data-ready") === "1") {
+                playAudiobookChapter(curJob, idx, true);
+              } else {
+                startAudiobookForActiveJob({ chapter_indices: [idx], resume: true });
+              }
             });
           });
         }
 
-        // Load chapter 1 (or refresh current chapter if voice regenerated) without unexpected autoplay
         const audioEl = el("abAudioElement");
-        const desiredCh = abPlayingJobId === job.id && abPlayingChapterIdx > 0 ? abPlayingChapterIdx : chapters[0].index;
+        const savedCh = window.BTHAudiobookPlayer ? window.BTHAudiobookPlayer.getSavedChapter(job.id) : 0;
+        const desiredCh =
+          abPlayingJobId === job.id && abPlayingChapterIdx > 0
+            ? abPlayingChapterIdx
+            : readyChapters.some((c) => Number(c.index) === savedCh)
+            ? savedCh
+            : readyChapters[0].index;
         const wasPlaying = audioEl && !audioEl.paused;
         if (abPlayingJobId !== job.id || !wasPlaying) {
           playAudiobookChapter(job, desiredCh, false);
@@ -1880,13 +1937,18 @@
     }
   }
 
-  async function startAudiobookForActiveJob() {
+  async function startAudiobookForActiveJob(extraOpts = {}) {
     if (!activeJobId) return;
     const provider = el("abProviderSelect")?.value || appSettings.tts_provider || "edge";
     const voice = el("abVoiceSelect")?.value || appSettings.tts_voice || "vi-VN-HoaiMyNeural";
-    const rate = Number(el("abRateRange")?.value || appSettings.tts_rate || 1.0);
+    const rate = Number(el("abRateRange")?.value || appSettings.tts_rate || 0.95);
+    const narrationMood = el("abMoodSelect")?.value || appSettings.tts_narration_mood || "storytelling";
+    const pacing = el("abPacingSelect")?.value || appSettings.tts_pacing || "standard";
+    const mastering = el("abMasteringSelect")?.value || appSettings.tts_mastering || "studio";
+    const chapterChime = el("abChapterChimeCheckbox") ? !!el("abChapterChimeCheckbox").checked : true;
     const cleanScript = el("abCleanScriptCheckbox") ? !!el("abCleanScriptCheckbox").checked : true;
     const stripCitations = !!el("abStripCitationsCheckbox")?.checked;
+    const stripEnglishGloss = !!el("abStripEnGlossCheckbox")?.checked;
 
     const btn = el("btnAbStart");
     if (btn) {
@@ -1904,8 +1966,15 @@
           provider,
           voice,
           rate,
+          narration_mood: narrationMood,
+          pacing,
+          mastering,
+          chapter_chime: chapterChime,
           clean_script: cleanScript,
           strip_citations: stripCitations,
+          strip_english_gloss: stripEnglishGloss,
+          resume: extraOpts.resume !== false,
+          ...(extraOpts.chapter_indices ? { chapter_indices: extraOpts.chapter_indices } : {}),
         }),
       });
       const data = await readJsonSafe(res);
@@ -1913,7 +1982,8 @@
         throw new Error(detailText(data) || "Không thể bắt đầu tạo sách nói.");
       }
       abRenderedSig = "";
-      showToast(`Đã khởi chạy thu âm sách nói (${provider} · ${voice})!`, "success");
+      const scopeLabel = extraOpts.chapter_indices ? `Chương ${extraOpts.chapter_indices.join(", ")}` : "toàn bộ sách";
+      showToast(`Đã khởi chạy thu âm ${scopeLabel} (${provider} · ${voice})!`, "success");
       await fetchJobsList();
     } catch (err) {
       showToast(err.message || "Lỗi khi tạo sách nói", "error");
@@ -2767,6 +2837,7 @@
       subGlossaryPane?.classList.toggle("hidden", which !== "glossary");
       subBriefPane?.classList.toggle("hidden", which !== "brief");
       subAudiobookPane?.classList.toggle("hidden", which !== "audiobook");
+      if (window.BTHAudiobookPlayer) window.BTHAudiobookPlayer.onTabChanged();
     }
     subBriefBtn?.addEventListener("click", () => activateSubtab("brief"));
     subAudiobookBtn?.addEventListener("click", () => activateSubtab("audiobook"));
@@ -2774,6 +2845,19 @@
       activateSubtab("audiobook");
       el("subtabAudiobookPane")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
+
+    if (window.BTHAudiobookPlayer) {
+      window.BTHAudiobookPlayer.init({
+        onToast: showToast,
+        onOpenAudiobookTab: () => {
+          activateSubtab("audiobook");
+          el("subtabAudiobookPane")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        },
+        onPlayChapter: (job, chIdx, autoPlay, seekSec) => {
+          playAudiobookChapter(job, chIdx, autoPlay, seekSec);
+        },
+      });
+    }
 
     // Audiobook Studio Controls & Player events
     el("abProviderSelect")?.addEventListener("change", (e) => {
@@ -2788,21 +2872,24 @@
         el("abRateVal").textContent = `${Number(e.target.value).toFixed(2).replace(/\.00$/, ".0")}x`;
       }
     });
-    el("abCleanScriptCheckbox")?.addEventListener("change", (e) => {
-      e.target.dataset.userTouched = "1";
+    ["abMoodSelect", "abPacingSelect", "abMasteringSelect", "abChapterChimeCheckbox", "abCleanScriptCheckbox", "abStripCitationsCheckbox", "abStripEnGlossCheckbox"].forEach((id) => {
+      el(id)?.addEventListener("change", (e) => {
+        e.target.dataset.userTouched = "1";
+      });
     });
-    el("abStripCitationsCheckbox")?.addEventListener("change", (e) => {
-      e.target.dataset.userTouched = "1";
-    });
-    el("btnAbStart")?.addEventListener("click", startAudiobookForActiveJob);
+    el("btnAbStart")?.addEventListener("click", () => startAudiobookForActiveJob({ resume: true }));
+    el("btnAbTestCh1")?.addEventListener("click", () => startAudiobookForActiveJob({ chapter_indices: [1], resume: true }));
     el("btnAbCancel")?.addEventListener("click", cancelAudiobookForActiveJob);
     el("btnAbPreviewVoice")?.addEventListener("click", (e) => {
       previewTtsVoice(
         {
           provider: el("abProviderSelect")?.value || "edge",
           voice: el("abVoiceSelect")?.value || "vi-VN-HoaiMyNeural",
-          rate: Number(el("abRateRange")?.value || 1.0),
+          rate: Number(el("abRateRange")?.value || 0.95),
+          narration_mood: el("abMoodSelect")?.value || "storytelling",
+          pacing: el("abPacingSelect")?.value || "standard",
           target_lang_code: el("targetLangSelect")?.value || "vi",
+          job_id: activeJobId || undefined,
         },
         e.currentTarget,
         "studio"
@@ -2815,27 +2902,30 @@
     });
     el("btnAbPrevChapter")?.addEventListener("click", () => {
       const curJob = jobsList.find((j) => j.id === activeJobId);
-      const chs = (curJob && curJob.audiobook && curJob.audiobook.chapters) || [];
+      const chs = ((curJob && curJob.audiobook && curJob.audiobook.chapters) || []).filter((c) => c.status === "ready" || c.filename);
       if (!chs.length) return;
       const curPos = chs.findIndex((c) => Number(c.index) === Number(abPlayingChapterIdx));
-      if (curPos > 0) playAudiobookChapter(curJob, chs[curPos - 1].index, true);
+      if (curPos > 0) playAudiobookChapter(curJob, chs[curPos - 1].index, true, 0);
     });
     el("btnAbNextChapter")?.addEventListener("click", () => {
       const curJob = jobsList.find((j) => j.id === activeJobId);
-      const chs = (curJob && curJob.audiobook && curJob.audiobook.chapters) || [];
+      const chs = ((curJob && curJob.audiobook && curJob.audiobook.chapters) || []).filter((c) => c.status === "ready" || c.filename);
       if (!chs.length) return;
       const curPos = chs.findIndex((c) => Number(c.index) === Number(abPlayingChapterIdx));
       if (curPos >= 0 && curPos + 1 < chs.length) {
-        playAudiobookChapter(curJob, chs[curPos + 1].index, true);
+        playAudiobookChapter(curJob, chs[curPos + 1].index, true, 0);
       }
     });
     el("abAudioElement")?.addEventListener("ended", () => {
+      if (window.BTHAudiobookPlayer && window.BTHAudiobookPlayer.shouldStopAfterChapter()) {
+        return;
+      }
       const curJob = jobsList.find((j) => j.id === activeJobId);
-      const chs = (curJob && curJob.audiobook && curJob.audiobook.chapters) || [];
+      const chs = ((curJob && curJob.audiobook && curJob.audiobook.chapters) || []).filter((c) => c.status === "ready" || c.filename);
       if (!chs.length) return;
       const curPos = chs.findIndex((c) => Number(c.index) === Number(abPlayingChapterIdx));
       if (curPos >= 0 && curPos + 1 < chs.length) {
-        playAudiobookChapter(curJob, chs[curPos + 1].index, true);
+        playAudiobookChapter(curJob, chs[curPos + 1].index, true, 0);
       }
     });
 
@@ -2844,6 +2934,8 @@
       const prov = e.target.value;
       populateTtsVoiceSelect(el("settingTtsVoiceSelect"), prov, "");
       el("ttsStudioApiRow")?.classList.toggle("hidden", prov === "edge" || prov === "google_tts");
+      el("ttsAzureRegionField")?.classList.toggle("hidden", prov !== "azure");
+      el("ttsVbeeAppIdField")?.classList.toggle("hidden", prov !== "vbee");
     });
     el("settingTtsRateRange")?.addEventListener("input", (e) => {
       if (el("settingTtsRateVal")) {
