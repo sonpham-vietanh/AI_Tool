@@ -12,7 +12,17 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN set -e; \
+    ok=0; \
+    for i in 1 2 3 4 5; do \
+        if pip install --cache-dir /tmp/pip-cache --retries 10 --timeout 120 --progress-bar off -r requirements.txt; then \
+            ok=1; break; \
+        fi; \
+        echo "pip attempt $i failed, retrying in 3s..."; \
+        sleep 3; \
+    done; \
+    rm -rf /tmp/pip-cache; \
+    test "$ok" -eq 1
 
 COPY backend ./backend
 COPY frontend ./frontend
