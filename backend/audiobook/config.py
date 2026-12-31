@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
@@ -255,6 +256,9 @@ def resolve_default_voice(provider: str, target_lang_code: str = "vi") -> str:
     return DEFAULT_VOICES_BY_PROVIDER.get(prov, "Sulafat")
 
 
+_CUSTOM_VOICE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,79}$")
+
+
 def resolve_effective_voice(provider: str, voice: str, target_lang_code: str = "vi") -> str:
     """Return a valid voice for the given provider, falling back cleanly if mismatched."""
     prov = (provider or "edge").strip().lower()
@@ -264,16 +268,28 @@ def resolve_effective_voice(provider: str, voice: str, target_lang_code: str = "
     known = {item["id"] for item in VOICE_CATALOG.get(prov, [])}
     if v in known:
         return v
+    # Reject known catalog voices belonging exclusively to another provider
+    other_known = {
+        item["id"]
+        for other_prov, items in VOICE_CATALOG.items()
+        if other_prov != prov
+        for item in items
+    }
+    if v in other_known:
+        return resolve_default_voice(prov, target_lang_code)
     # Allow custom provider voice IDs (cloned voices, custom Voice Design IDs, custom Azure/Edge voices)
-    if prov in ("edge", "azure") and "Neural" in v:
+    if prov in ("edge", "azure") and ("Neural" in v or bool(_CUSTOM_VOICE_ID_RE.fullmatch(v))):
         return v
-    if prov == "elevenlabs" and len(v) >= 12 and " " not in v:
+    if prov == "elevenlabs" and len(v) >= 8 and bool(_CUSTOM_VOICE_ID_RE.fullmatch(v)) and "Neural" not in v:
         return v
-    if prov == "gemini" and (v.startswith("voice_") or (len(v) <= 40 and "Neural" not in v and "-" not in v)):
+    if prov == "gemini" and (
+        v.startswith("voice_")
+        or ("Neural" not in v and bool(_CUSTOM_VOICE_ID_RE.fullmatch(v)))
+    ):
         return v
-    if prov == "openai" and len(v) <= 40 and "Neural" not in v and "-" not in v:
+    if prov == "openai" and "Neural" not in v and bool(_CUSTOM_VOICE_ID_RE.fullmatch(v)):
         return v
-    if prov in ("vieneu", "vbee", "fpt") and len(v) <= 80 and " " not in v and "Neural" not in v:
+    if prov in ("vieneu", "vbee", "fpt") and "Neural" not in v and bool(_CUSTOM_VOICE_ID_RE.fullmatch(v)):
         return v
     return resolve_default_voice(prov, target_lang_code)
 
@@ -297,6 +313,7 @@ class AudiobookConfig(BaseModel):
     pacing: str = Field(default="standard")
     mastering: str = Field(default="studio")
     chapter_chime: bool = Field(default=True)
+    intro_outro: bool = Field(default=False)
     export_m4b: bool = Field(default=True)
     export_chapter_zip: bool = Field(default=True)
     chapter_indices: Optional[List[int]] = Field(default=None)
@@ -411,6 +428,8 @@ class AudiobookConfig(BaseModel):
             str(bool(self.strip_english_gloss)),
             str(bool(self.announce_chapters)),
         ]
+        if self.intro_outro:
+            parts.append("intro_outro=1")
         if self.voice_casting or self.pronunciation_dict:
             if self.voice_casting:
                 parts.append(

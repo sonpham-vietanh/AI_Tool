@@ -1,0 +1,572 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#101114" id="metaThemeColor" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Thư viện Sách Nói & Trình nghe đọc theo chữ — BookTranslator Studio" />
+  <title>Sách Nói · Thư viện Nghe Đọc</title>
+
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/assets/listen.css?v=20261231b" />
+</head>
+<body>
+  <!-- Single persistent HTML5 audio engine -->
+  <audio id="mainAudio" preload="metadata" playsinline></audio>
+
+  <!-- Desktop / Tablet Top Header -->
+  <header class="app-header" id="appHeader">
+    <div class="header-inner">
+      <a href="/listen" class="brand-link" id="btnBrandHome" aria-label="Về Kệ Sách Nói">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 18v-6a9 9 0 0 1 18 0v6" />
+            <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z" />
+            <path d="M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z" />
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-title">Sách Nói</span>
+          <span class="brand-sub">Thư viện Nghe Đọc</span>
+        </span>
+      </a>
+
+      <div class="header-search-wrap" id="desktopSearchWrap">
+        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.35-4.35" />
+        </svg>
+        <input
+          type="search"
+          id="desktopSearchInput"
+          class="search-input"
+          placeholder="Tìm tên sách, tác giả, giọng đọc... (phím /)"
+          autocomplete="off"
+          aria-label="Tìm sách nói"
+        />
+        <button type="button" id="btnDesktopSearchClear" class="search-clear hidden" aria-label="Xóa tìm kiếm">✕</button>
+      </div>
+
+      <div class="header-actions">
+        <button type="button" id="btnInstallPwa" class="btn-header btn-header-gold hidden" title="Cài ứng dụng Sách Nói về máy">
+          <span aria-hidden="true">📲</span>
+          <span class="hide-xs">Cài App</span>
+        </button>
+
+        <button type="button" id="btnThemeToggle" class="btn-icon-circle" title="Chuyển giao diện Sáng / Tối" aria-label="Chuyển giao diện Sáng / Tối">
+          <span id="themeIcon" aria-hidden="true">☀️</span>
+        </button>
+
+        <a href="/" class="btn-header btn-studio-link" title="Mở Xưởng dịch & Thu âm Studio">
+          <span aria-hidden="true">🛠️</span>
+          <span class="hide-sm">Xưởng Studio</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="app-main" id="appMain">
+    <!-- ================================================================
+         VIEW 1: KỆ SÁCH NÓI (LIBRARY)
+         ================================================================ -->
+    <section id="viewLibrary" class="view-library" aria-label="Kệ Sách Nói">
+      <!-- Continue Listening Hero -->
+      <div id="continueHeroWrap" class="continue-hero-wrap hidden"></div>
+
+      <!-- Mobile Search -->
+      <div class="mobile-search-wrap">
+        <svg class="search-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8" />
+          <path d="m21 21-4.35-4.35" />
+        </svg>
+        <input
+          type="search"
+          id="mobileSearchInput"
+          class="search-input"
+          placeholder="Tìm tên sách, tác giả..."
+          autocomplete="off"
+          aria-label="Tìm sách nói"
+        />
+        <button type="button" id="btnMobileSearchClear" class="search-clear hidden" aria-label="Xóa tìm kiếm">✕</button>
+      </div>
+
+      <!-- Filter Pills & Podcast RSS Bar -->
+      <div class="library-toolbar">
+        <div class="filter-pills" id="filterPillsBar" role="tablist" aria-label="Bộ lọc kệ sách">
+          <button type="button" class="filter-pill is-active" data-filter="all" role="tab" aria-selected="true">
+            Tất cả Sách nói <span class="pill-count" id="countAll">0</span>
+          </button>
+          <button type="button" class="filter-pill" data-filter="offline" role="tab" aria-selected="false">
+            Đã tải Offline <span class="pill-count" id="countOffline">0</span>
+          </button>
+          <button type="button" class="filter-pill" data-filter="text" role="tab" aria-selected="false">
+            Chưa thu âm (Sách chữ) <span class="pill-count" id="countText">0</span>
+          </button>
+        </div>
+
+        <div class="library-toolbar-right">
+          <span id="offlineStorageBadge" class="storage-pill hidden" title="Dung lượng lưu Offline trên thiết bị"></span>
+          <button type="button" id="btnLibraryRss" class="btn-rss-pill">
+            <span aria-hidden="true">📡</span>
+            <span>Theo dõi cả Thư viện qua Podcast RSS</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Bookshelf Grid -->
+      <div id="booksGrid" class="books-grid" aria-live="polite">
+        <!-- Skeleton cards on initial load -->
+        <div class="book-card skeleton-card"><div class="book-cover-box shimmer"></div><div class="skel-line shimmer"></div><div class="skel-line short shimmer"></div></div>
+        <div class="book-card skeleton-card"><div class="book-cover-box shimmer"></div><div class="skel-line shimmer"></div><div class="skel-line short shimmer"></div></div>
+        <div class="book-card skeleton-card"><div class="book-cover-box shimmer"></div><div class="skel-line shimmer"></div><div class="skel-line short shimmer"></div></div>
+        <div class="book-card skeleton-card"><div class="book-cover-box shimmer"></div><div class="skel-line shimmer"></div><div class="skel-line short shimmer"></div></div>
+        <div class="book-card skeleton-card"><div class="book-cover-box shimmer"></div><div class="skel-line shimmer"></div><div class="skel-line short shimmer"></div></div>
+      </div>
+    </section>
+
+    <!-- ================================================================
+         VIEW 2: IMMERSIVE FONOS PLAYER
+         ================================================================ -->
+    <section id="viewPlayer" class="view-player hidden" aria-label="Trình nghe Sách Nói">
+      <!-- Ambient blurred cover glow -->
+      <div class="player-ambient-bg" id="playerAmbientBg" aria-hidden="true"></div>
+
+      <!-- Player Top Action Strip -->
+      <div class="player-topbar">
+        <button type="button" id="btnBackToLibrary" class="btn-back">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 12H5" /><path d="m12 19-7-7 7-7" />
+          </svg>
+          <span>Kệ sách</span>
+        </button>
+
+        <div class="player-topbar-right">
+          <span id="playerTopOfflinePill" class="status-pill status-offline hidden">✓ Offline</span>
+          <button type="button" id="btnTopShare" class="btn-ghost-pill" title="Chia sẻ link nghe sách này">
+            <span aria-hidden="true">🔗</span>
+            <span class="hide-xs">Chia sẻ</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 2-Column Immersive Layout -->
+      <div class="player-layout">
+        <!-- LEFT COLUMN: Cover, Metadata, Controls, Utilities -->
+        <div class="player-stage">
+          <div class="cover-showcase" id="playerCoverWrap">
+            <img id="playerCoverImg" class="player-cover-img hidden" alt="" />
+            <div id="playerCoverFallback" class="player-cover-fallback">
+              <span class="fallback-emblem">🎧</span>
+              <span class="fallback-title" id="playerFallbackTitle"></span>
+              <span class="fallback-author" id="playerFallbackAuthor"></span>
+            </div>
+          </div>
+
+          <div class="player-meta">
+            <h1 id="playerBookTitle" class="player-book-title">Đang tải sách...</h1>
+            <p id="playerBookAuthor" class="player-book-author"></p>
+            <div class="player-chapter-row">
+              <span id="playerChapterTitle" class="player-chapter-title">Chương 1</span>
+            </div>
+            <div class="player-badges-row">
+              <span id="playerVoiceBadge" class="meta-badge hidden"></span>
+              <span id="playerSleepBadge" class="meta-badge meta-badge-gold hidden"></span>
+              <span id="playerAmbienceBadge" class="meta-badge meta-badge-soft hidden"></span>
+            </div>
+          </div>
+
+          <!-- 30s AI Catch-Up Recap Banner -->
+          <div id="recapBanner" class="recap-banner hidden" role="region" aria-label="Tóm tắt 30 giây">
+            <div class="recap-header">
+              <div class="recap-title-group">
+                <span class="recap-icon">🧠</span>
+                <div>
+                  <div class="recap-title">Tóm tắt nhanh 30 giây</div>
+                  <div id="recapMeta" class="recap-meta"></div>
+                </div>
+              </div>
+              <button type="button" id="btnRecapClose" class="btn-icon-xs" aria-label="Đóng tóm tắt">✕</button>
+            </div>
+
+            <div id="recapPromptRow" class="recap-prompt-row hidden">
+              <p id="recapPromptText" class="recap-prompt-text"></p>
+              <div class="recap-prompt-actions">
+                <button type="button" id="btnRecapAccept" class="btn-gold-sm">▶ Nghe tóm tắt 30s</button>
+                <button type="button" id="btnRecapDismiss" class="btn-ghost-sm">Bỏ qua</button>
+              </div>
+            </div>
+
+            <div id="recapBody" class="recap-body hidden">
+              <p id="recapText" class="recap-text"></p>
+              <audio id="recapAudio" class="recap-audio hidden" controls playsinline></audio>
+              <p id="recapWarn" class="recap-warn hidden"></p>
+            </div>
+          </div>
+
+          <!-- Dual Progress Display -->
+          <div class="progress-block">
+            <div class="scrubber-wrap">
+              <input
+                type="range"
+                id="playerScrubber"
+                class="scrubber"
+                min="0"
+                max="1000"
+                value="0"
+                step="1"
+                aria-label="Thanh tua chương hiện tại"
+              />
+            </div>
+            <div class="time-row">
+              <span id="timeElapsed" class="time-mono">00:00</span>
+              <span id="timeBookRemaining" class="time-book-rem"></span>
+              <span id="timeRemaining" class="time-mono">-00:00</span>
+            </div>
+
+            <!-- Subtle Total Book Progress Bar -->
+            <div class="book-progress-row" title="Tiến độ toàn bộ cuốn sách">
+              <div class="book-progress-track">
+                <div id="bookProgressFill" class="book-progress-fill" style="width: 0%"></div>
+              </div>
+              <span id="bookProgressLabel" class="book-progress-label">0% cuốn sách</span>
+            </div>
+          </div>
+
+          <!-- Thumb-Friendly Main Transport Controls -->
+          <div class="transport-controls">
+            <button type="button" id="btnPrevChapter" class="btn-transport btn-transport-sm" title="Chương trước (Shift+←)" aria-label="Chương trước">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
+              </svg>
+            </button>
+
+            <button type="button" id="btnSkipBack" class="btn-transport btn-skip" title="Lùi 15 giây (J / ←)" aria-label="Lùi 15 giây">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                <path d="M3 3v5h5" />
+              </svg>
+              <span class="skip-num">15</span>
+            </button>
+
+            <button type="button" id="btnPlayPause" class="btn-play-main" title="Phát / Tạm dừng (Space)" aria-label="Phát hoặc Tạm dừng">
+              <span id="playPauseIcon" class="play-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor">
+                  <path d="M8 5.14v14l11-7-11-7z" />
+                </svg>
+              </span>
+              <span id="playSpinner" class="play-spinner hidden" aria-hidden="true"></span>
+            </button>
+
+            <button type="button" id="btnSkipFwd" class="btn-transport btn-skip" title="Tiến 30 giây (L / →)" aria-label="Tiến 30 giây">
+              <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+              <span class="skip-num">30</span>
+            </button>
+
+            <button type="button" id="btnNextChapter" class="btn-transport btn-transport-sm" title="Chương kế tiếp (Shift+→)" aria-label="Chương kế tiếp">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor">
+                <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- Utility Controls Bar -->
+          <div class="utility-bar" id="utilityBar">
+            <div class="utility-item">
+              <button type="button" id="btnSpeedToggle" class="btn-utility" aria-expanded="false" aria-controls="popoverSpeed">
+                <span class="util-icon">⚡</span>
+                <span id="speedValueLabel" class="util-label">1.0x</span>
+              </button>
+              <div id="popoverSpeed" class="utility-popover hidden" role="dialog" aria-label="Chọn tốc độ đọc">
+                <div class="popover-title">Tốc độ đọc (giữ cao độ giọng)</div>
+                <div class="speed-grid" id="speedOptionsGrid"></div>
+              </div>
+            </div>
+
+            <div class="utility-item">
+              <button type="button" id="btnSleepToggle" class="btn-utility" aria-expanded="false" aria-controls="popoverSleep">
+                <span class="util-icon">🌙</span>
+                <span id="sleepValueLabel" class="util-label">Hẹn tắt</span>
+              </button>
+              <div id="popoverSleep" class="utility-popover hidden" role="dialog" aria-label="Hẹn giờ tắt">
+                <div class="popover-title">Hẹn giờ tắt (êm dần 30s cuối)</div>
+                <div class="option-list" id="sleepOptionsList">
+                  <button type="button" class="option-chip is-selected" data-sleep="0">Tắt</button>
+                  <button type="button" class="option-chip" data-sleep="15">15 phút</button>
+                  <button type="button" class="option-chip" data-sleep="30">30 phút</button>
+                  <button type="button" class="option-chip" data-sleep="45">45 phút</button>
+                  <button type="button" class="option-chip" data-sleep="chapter">Hết chương</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="utility-item">
+              <button type="button" id="btnAmbienceToggle" class="btn-utility" aria-expanded="false" aria-controls="popoverAmbience">
+                <span class="util-icon">🌧️</span>
+                <span id="ambienceValueLabel" class="util-label">Âm nền</span>
+              </button>
+              <div id="popoverAmbience" class="utility-popover hidden" role="dialog" aria-label="Âm nền thư giãn">
+                <div class="popover-title">Âm thanh nền (tổng hợp trực tiếp)</div>
+                <div class="option-list" id="ambienceOptionsList">
+                  <button type="button" class="option-chip is-selected" data-ambience="off">Tắt</button>
+                  <button type="button" class="option-chip" data-ambience="rain">🌧️ Mưa nhẹ</button>
+                  <button type="button" class="option-chip" data-ambience="fireplace">🔥 Lò sưởi</button>
+                  <button type="button" class="option-chip" data-ambience="library">🕯️ Thư viện đêm</button>
+                </div>
+                <div class="ambience-vol-row">
+                  <label for="ambienceVolRange" class="ambience-vol-text">Âm lượng nền</label>
+                  <input type="range" id="ambienceVolRange" min="0.02" max="0.35" step="0.01" value="0.11" />
+                  <span id="ambienceVolLabel" class="time-mono">31%</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="utility-item">
+              <button type="button" id="btnRecapTrigger" class="btn-utility" title="AI tóm tắt lại 30 giây đoạn trước đó">
+                <span class="util-icon">🧠</span>
+                <span class="util-label">Tóm tắt 30s</span>
+              </button>
+            </div>
+
+            <div class="utility-item">
+              <button type="button" id="btnBookmarkTrigger" class="btn-utility" title="Lưu dấu trang tại giây hiện tại (B)">
+                <span class="util-icon">🔖</span>
+                <span class="util-label">Bookmark</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Inline Quick Bookmark Composer -->
+          <div id="bookmarkComposer" class="bookmark-composer hidden">
+            <div class="composer-top">
+              <span class="composer-badge" id="bookmarkComposerTime">🔖 Ch.1 · 00:00</span>
+              <button type="button" id="btnBookmarkCancel" class="btn-icon-xs" aria-label="Đóng">✕</button>
+            </div>
+            <p id="bookmarkExcerptPreview" class="composer-excerpt"></p>
+            <div class="composer-input-row">
+              <input
+                type="text"
+                id="bookmarkNoteInput"
+                class="composer-input"
+                placeholder="Thêm ghi chú nhanh của bạn (tùy chọn)..."
+                maxlength="240"
+              />
+              <button type="button" id="btnBookmarkSave" class="btn-gold-sm">Lưu</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: 4 Content Tabs -->
+        <div class="player-panel">
+          <div class="panel-tabs" role="tablist" aria-label="Nội dung đi kèm sách nói">
+            <button type="button" class="panel-tab is-active" data-tab="readalong" role="tab" aria-selected="true">
+              📖 Đọc theo chữ
+            </button>
+            <button type="button" class="panel-tab" data-tab="chapters" role="tab" aria-selected="false">
+              📑 Mục lục <span class="tab-badge" id="tabChaptersCount">0</span>
+            </button>
+            <button type="button" class="panel-tab" data-tab="notes" role="tab" aria-selected="false">
+              🔖 Ghi chú & Sách <span class="tab-badge" id="tabNotesCount">0</span>
+            </button>
+            <button type="button" class="panel-tab" data-tab="delivery" role="tab" aria-selected="false">
+              🚀 Mang sách đi
+            </button>
+          </div>
+
+          <!-- Tab 1: Read-Along -->
+          <div id="tabPaneReadalong" class="tab-pane is-active" role="tabpanel">
+            <div class="ra-toolbar">
+              <span id="raSyncMeta" class="ra-meta">Chạm vào bất kỳ câu nào để nghe tại đó</span>
+              <div class="ra-controls">
+                <button type="button" id="btnRaFontDec" class="btn-ra-ctrl" title="Thu nhỏ cỡ chữ" aria-label="Thu nhỏ cỡ chữ">A-</button>
+                <button type="button" id="btnRaFontInc" class="btn-ra-ctrl" title="Phóng to cỡ chữ" aria-label="Phóng to cỡ chữ">A+</button>
+                <button type="button" id="btnRaAutoScroll" class="btn-ra-ctrl is-on" title="Tự động cuộn theo giọng đọc">Cuộn tự động</button>
+              </div>
+            </div>
+            <div class="ra-scroll-wrap">
+              <div id="readAlongBody" class="ra-body">
+                <div class="empty-pane-state">
+                  <p>Đang tải bản chữ đồng bộ cho chương này...</p>
+                </div>
+              </div>
+              <button type="button" id="btnJumpToActive" class="btn-jump-active hidden">
+                ↓ Về câu đang đọc
+              </button>
+            </div>
+          </div>
+
+          <!-- Tab 2: Chapters -->
+          <div id="tabPaneChapters" class="tab-pane hidden" role="tabpanel">
+            <div class="pane-subheader">
+              <span id="chaptersSummary" class="pane-subtext">0 chương</span>
+            </div>
+            <div id="chaptersList" class="chapters-list"></div>
+          </div>
+
+          <!-- Tab 3: Notes & Attachments -->
+          <div id="tabPaneNotes" class="tab-pane hidden" role="tabpanel">
+            <div class="notes-section">
+              <div class="section-head">
+                <h3 class="section-title">🔖 Dấu trang & Ghi chú</h3>
+                <button type="button" id="btnExportBookmarksMd" class="btn-ghost-sm hidden">📋 Xuất Markdown</button>
+              </div>
+              <div id="bookmarksList" class="bookmarks-list"></div>
+            </div>
+
+            <div class="notes-section attachments-section">
+              <div class="section-head">
+                <h3 class="section-title">📄 Tài liệu đính kèm (Sách chữ)</h3>
+              </div>
+              <div id="attachmentsList" class="attachments-list"></div>
+            </div>
+          </div>
+
+          <!-- Tab 4: Delivery & Share -->
+          <div id="tabPaneDelivery" class="tab-pane hidden" role="tabpanel">
+            <div class="delivery-stack">
+              <!-- Offline Cache Card -->
+              <div class="delivery-card">
+                <div class="delivery-card-head">
+                  <div>
+                    <h3 class="delivery-title">⬇ Nghe Offline không cần mạng</h3>
+                    <p id="deliveryOfflineStatus" class="delivery-desc">Lưu toàn bộ chương âm thanh & bản chữ vào bộ nhớ trình duyệt.</p>
+                  </div>
+                </div>
+                <div id="offlineProgressWrap" class="offline-progress-wrap hidden">
+                  <div class="offline-progress-track">
+                    <div id="offlineProgressFill" class="offline-progress-fill" style="width: 0%"></div>
+                  </div>
+                  <span id="offlineProgressText" class="offline-progress-text">Đang tải...</span>
+                </div>
+                <div class="delivery-actions">
+                  <button type="button" id="btnOfflineAction" class="btn-gold">⬇ Tải nghe Offline</button>
+                  <button type="button" id="btnOfflineRemove" class="btn-danger-ghost hidden">🗑 Xóa bản Offline</button>
+                </div>
+              </div>
+
+              <!-- Share Link Card -->
+              <div class="delivery-card">
+                <h3 class="delivery-title">🔗 Chia sẻ link nghe (Zalo / Messenger)</h3>
+                <p class="delivery-desc">Gửi trực tiếp trang nghe gọn đẹp của cuốn sách này cho bạn bè hoặc mở trên điện thoại.</p>
+                <div class="copy-box">
+                  <input type="text" id="shareLinkDisplay" class="copy-input" readonly aria-label="Link chia sẻ sách nói" />
+                  <button type="button" id="btnCopyShareLink" class="btn-copy">Sao chép</button>
+                </div>
+                <div class="delivery-actions">
+                  <button type="button" id="btnShareNative" class="btn-soft">📤 Chia sẻ nhanh qua ứng dụng...</button>
+                </div>
+              </div>
+
+              <!-- Apple Podcasts / CarPlay RSS -->
+              <div class="delivery-card">
+                <h3 class="delivery-title">📡 Nghe trên Apple Podcasts / CarPlay</h3>
+                <p class="delivery-desc">Thêm nguồn Podcast riêng của cuốn sách này để nghe tự động trên iPhone, CarPlay hoặc Pocket Casts.</p>
+                <div class="copy-box">
+                  <input type="text" id="rssLinkDisplay" class="copy-input" readonly aria-label="Podcast RSS URL" />
+                  <button type="button" id="btnCopyBookRss" class="btn-copy">Copy RSS</button>
+                </div>
+                <div class="delivery-actions">
+                  <a id="btnOpenApplePodcast" href="#" class="btn-soft">🎙️ Mở trong Apple Podcasts</a>
+                </div>
+              </div>
+
+              <!-- Direct File Downloads -->
+              <div class="delivery-card">
+                <h3 class="delivery-title">📦 Tải file về máy</h3>
+                <p class="delivery-desc">Tải trọn bộ định dạng chuẩn cho Apple Books, BookPlayer hoặc lưu trữ cá nhân.</p>
+                <div id="downloadsGrid" class="downloads-grid"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Persistent Mini-Player (shown in Library while audio is active) -->
+  <div id="miniPlayer" class="mini-player hidden" role="region" aria-label="Trình phát thu nhỏ">
+    <div class="mini-progress-track">
+      <div id="miniProgressBar" class="mini-progress-bar" style="width: 0%"></div>
+    </div>
+    <div class="mini-inner">
+      <button type="button" id="miniOpenPlayerBtn" class="mini-info-btn" title="Mở lại trình nghe toàn màn hình">
+        <div class="mini-cover-wrap">
+          <img id="miniCoverImg" class="mini-cover hidden" alt="" />
+          <span id="miniCoverFallback" class="mini-cover-fallback">🎧</span>
+        </div>
+        <div class="mini-text">
+          <div id="miniTitle" class="mini-title">Sách nói</div>
+          <div id="miniSub" class="mini-sub">Chương 1</div>
+        </div>
+      </button>
+
+      <div class="mini-controls">
+        <button type="button" id="btnMiniBack" class="btn-mini-ctrl hide-xs" title="Lùi 15s" aria-label="Lùi 15 giây">-15s</button>
+        <button type="button" id="btnMiniPlayPause" class="btn-mini-play" title="Phát / Tạm dừng" aria-label="Phát hoặc Tạm dừng">▶</button>
+        <button type="button" id="btnMiniFwd" class="btn-mini-ctrl hide-xs" title="Tiến 30s" aria-label="Tiến 30 giây">+30s</button>
+        <button type="button" id="btnMiniClose" class="btn-mini-close" title="Dừng và đóng" aria-label="Đóng trình phát thu nhỏ">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="Điều hướng chính">
+    <button type="button" class="mob-nav-item is-active" data-nav="library">
+      <span class="mob-nav-icon" aria-hidden="true">📚</span>
+      <span class="mob-nav-label">Kệ sách</span>
+    </button>
+    <button type="button" class="mob-nav-item" data-nav="playing">
+      <span class="mob-nav-icon" aria-hidden="true">🎧</span>
+      <span class="mob-nav-label">Đang nghe</span>
+    </button>
+    <button type="button" class="mob-nav-item" data-nav="offline">
+      <span class="mob-nav-icon-wrap">
+        <span class="mob-nav-icon" aria-hidden="true">⬇</span>
+        <span id="mobileOfflineDot" class="mob-nav-badge hidden">0</span>
+      </span>
+      <span class="mob-nav-label">Đã tải</span>
+    </button>
+    <a href="/" class="mob-nav-item">
+      <span class="mob-nav-icon" aria-hidden="true">🛠️</span>
+      <span class="mob-nav-label">Xưởng Studio</span>
+    </a>
+  </nav>
+
+  <!-- Library Podcast RSS Modal -->
+  <div id="rssModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="rssModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="rssModalTitle" class="modal-title">📡 Theo dõi cả Thư viện qua Podcast RSS</h2>
+        <button type="button" id="btnRssModalClose" class="btn-icon-xs" aria-label="Đóng">✕</button>
+      </div>
+      <p id="rssModalDesc" class="modal-desc">
+        Dán liên kết RSS bên dưới vào Apple Podcasts ("Theo dõi chương trình bằng URL"), Pocket Casts, hoặc Overcast để mọi sách nói mới tự động xuất hiện trên điện thoại & CarPlay.
+      </p>
+      <div class="copy-box">
+        <input type="text" id="rssModalUrl" class="copy-input" readonly aria-label="Link Podcast RSS toàn thư viện" />
+        <button type="button" id="btnRssModalCopy" class="btn-copy">Copy RSS</button>
+      </div>
+      <div class="modal-actions">
+        <a id="btnRssModalApple" href="#" class="btn-gold">🎙️ Mở Apple Podcasts</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <script src="/assets/offline_audio.js?v=20261231b"></script>
+  <script src="/assets/listen.js?v=20261231b"></script>
+</body>
+</html>

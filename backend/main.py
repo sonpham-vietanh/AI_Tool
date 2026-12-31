@@ -30,12 +30,15 @@ from .audiobook import (
     VOICE_CATALOG as TTS_VOICE_CATALOG,
     build_audiobook,
     build_chapter_outline,
+    build_library_catalog,
+    build_podcast_rss_xml,
     cues_to_srt,
     cues_to_vtt,
     extract_book_chapters,
     extract_opening_excerpt,
     ffmpeg_available,
     generate_catchup_recap,
+    get_or_create_book_cover,
     normalize_pronunciation_dict,
     regenerate_chapter_segment,
     synthesize_sample,
@@ -2083,6 +2086,7 @@ def _build_audiobook_config_from_llm(
             "style_instruction",
             "voice_casting",
             "pronunciation_dict",
+            "intro_outro",
         ):
             if k in ov and ov[k] is not None:
                 data[k] = ov[k]
@@ -2306,6 +2310,7 @@ class AudiobookRequest(BaseModel):
     style_instruction: Optional[str] = None
     voice_casting: Optional[Dict[str, str]] = None
     pronunciation_dict: Optional[List[Dict[str, str]]] = None
+    intro_outro: Optional[bool] = None
 
 
 class AudiobookPrefsRequest(BaseModel):
@@ -2923,3 +2928,95 @@ if (FRONTEND_DIR / "assets").exists():
 @app.get("/")
 async def serve_dashboard() -> FileResponse:
     return FileResponse(str(FRONTEND_DIR / "index.html"))
+
+
+def _request_public_base_url(request: Request) -> str:
+    proto = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc or "").split(",")[0].strip()
+    return f"{proto}://{host}".rstrip("/")
+
+
+@app.get("/listen")
+async def serve_listener_library() -> FileResponse:
+    return FileResponse(str(FRONTEND_DIR / "listen.html"))
+
+
+@app.get("/listen/{job_id}")
+async def serve_listener_book(job_id: str) -> FileResponse:
+    return FileResponse(str(FRONTEND_DIR / "listen.html"))
+
+
+@app.get("/manifest.webmanifest")
+async def serve_pwa_manifest() -> FileResponse:
+    return FileResponse(
+        str(FRONTEND_DIR / "manifest.webmanifest"),
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/sw.js")
+async def serve_service_worker() -> FileResponse:
+    return FileResponse(
+        str(FRONTEND_DIR / "sw.js"),
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"},
+    )
+
+
+@app.get("/api/library")
+async def api_audiobook_library() -> Dict[str, Any]:
+    """Clean listener-oriented library catalog (Fonos Bookshelf)."""
+    books = build_library_catalog(JOBS, base_url="")
+    return {
+        "ok": True,
+        "count": len(books),
+        "rss_url": "/api/podcast/feed.xml",
+        "books": books,
+    }
+
+
+@app.get("/api/books/{job_id}/cover")
+async def api_book_cover(job_id: str) -> Response:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy cuốn sách này.")
+    data, media_type = await asyncio.to_thread(get_or_create_book_cover, job, OUTPUTS_DIR)
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/api/podcast/feed.xml")
+async def api_podcast_feed_all(request: Request) -> Response:
+    base_url = _request_public_base_url(request)
+    xml_str = await asyncio.to_thread(
+        build_podcast_rss_xml,
+        list(JOBS.values()),
+        OUTPUTS_DIR,
+        base_url,
+        feed_title="Thư Viện Sách Nói — Tôi Luyện",
+        feed_description="Kho sách nói giáo dục & phát triển bản thân chuẩn phòng thu.",
+        single_book=False,
+    )
+    return Response(content=xml_str, media_type="application/rss+xml; charset=utf-8")
+
+
+@app.get("/api/podcast/{job_id}/feed.xml")
+async def api_podcast_feed_book(job_id: str, request: Request) -> Response:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy cuốn sách này.")
+    base_url = _request_public_base_url(request)
+    title = str(job.get("title") or "Sách Nói")
+    xml_str = await asyncio.to_thread(
+        build_podcast_rss_xml,
+        [job],
+        OUTPUTS_DIR,
+        base_url,
+        feed_title=title,
+        feed_description=f"Sách nói: {title}",
+        single_book=True,
+    )
+    return Response(content=xml_str, media_type="application/rss+xml; charset=utf-8")

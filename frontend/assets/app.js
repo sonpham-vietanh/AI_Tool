@@ -128,6 +128,7 @@
         ?.classList.toggle("agent-disabled", !cfg.enable_editor_agent);
     }
     if (el("translateModeHint")) el("translateModeHint").textContent = cfg.hint;
+    updateCompactPipelineBar();
     if (persist) {
       try {
         localStorage.setItem(MODE_STORAGE_KEY, mode);
@@ -487,6 +488,70 @@
       "active-vault",
       pKey === "gemini" || pKey === "hybrid"
     );
+
+    updateCompactPipelineBar(modelText);
+  }
+
+  function updateCompactPipelineBar(modelTextOverride = null) {
+    const badgeModel = el("compactModelBadge");
+    if (badgeModel) {
+      const txt = modelTextOverride || el("headerModelText")?.textContent || appSettings.model || "Claude Opus 5.5";
+      badgeModel.textContent = String(txt).replace(/^cc\//, "");
+    }
+    const glOn = el("autoGlossaryCheckbox") ? !!el("autoGlossaryCheckbox").checked : true;
+    const badgeGl = el("compactGlossaryBadge");
+    if (badgeGl) {
+      badgeGl.textContent = glOn ? "Từ điển A2: Bật" : "Từ điển A2: Tắt";
+      badgeGl.classList.toggle("is-on", glOn);
+    }
+    const edOn = el("enableEditorAgentCheckbox") ? !!el("enableEditorAgentCheckbox").checked : true;
+    const badgeEd = el("compactEditorBadge");
+    if (badgeEd) {
+      badgeEd.textContent = edOn ? "Biên tập A4: Bật" : "Biên tập A4: Tắt";
+      badgeEd.classList.toggle("is-on", edOn);
+    }
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    document.body.removeChild(ta);
+  }
+
+  function activateSubtab(which) {
+    const subPreviewBtn = el("subtabPreviewBtn");
+    const subAgentLogsBtn = el("subtabAgentLogsBtn");
+    const subGlossaryBtn = el("subtabGlossaryBtn");
+    const subBriefBtn = el("subtabBriefBtn");
+    const subAudiobookBtn = el("subtabAudiobookBtn");
+    const subPreviewPane = el("subtabPreviewPane");
+    const subAgentLogsPane = el("subtabAgentLogsPane");
+    const subGlossaryPane = el("subtabGlossaryPane");
+    const subBriefPane = el("subtabBriefPane");
+    const subAudiobookPane = el("subtabAudiobookPane");
+
+    subPreviewBtn?.classList.toggle("active", which === "preview");
+    subAgentLogsBtn?.classList.toggle("active", which === "agentlogs");
+    subGlossaryBtn?.classList.toggle("active", which === "glossary");
+    subBriefBtn?.classList.toggle("active", which === "brief");
+    subAudiobookBtn?.classList.toggle("active", which === "audiobook");
+
+    subPreviewPane?.classList.toggle("hidden", which !== "preview");
+    subAgentLogsPane?.classList.toggle("hidden", which !== "agentlogs");
+    subGlossaryPane?.classList.toggle("hidden", which !== "glossary");
+    subBriefPane?.classList.toggle("hidden", which !== "brief");
+    subAudiobookPane?.classList.toggle("hidden", which !== "audiobook");
+    if (window.BTHAudiobookPlayer) window.BTHAudiobookPlayer.onTabChanged();
   }
 
   function ensureSelectHasOption(selectEl, val, groupLabel = null) {
@@ -2009,7 +2074,7 @@
           ? "🔄 Tạo lại Sách nói (Giọng mới)"
           : abStatus === "interrupted" || abStatus === "cancelled" || abStatus === "failed"
           ? "▶ Tiếp tục / Tạo lại Sách nói"
-          : "🎧 Tạo Sách nói ngay";
+          : "🎧 Tạo Toàn Bộ Sách Nói";
     }
 
     // Progress card
@@ -2050,10 +2115,17 @@
       }
     }
 
-    // Built-in Player & Progressive Playlist
+    // Built-in Player, Listener Delivery Banner & Progressive Playlist
+    const deliveryBar = el("abDeliveryBar");
     const playerCard = el("abPlayerCard");
     const emptyState = el("abEmptyState");
     const hasPlayable = readyChapters.length > 0;
+    if (deliveryBar) {
+      deliveryBar.classList.toggle("hidden", !hasPlayable);
+      if (hasPlayable && el("btnAbOpenFonos")) {
+        el("btnAbOpenFonos").href = `/listen/${encodeURIComponent(job.id)}`;
+      }
+    }
     if (playerCard) playerCard.classList.toggle("hidden", !hasPlayable);
     if (emptyState) emptyState.classList.toggle("hidden", hasPlayable || abRunning);
 
@@ -2144,12 +2216,14 @@
 
   function collectAudiobookConfig(extraOpts = {}) {
     const provider = el("abProviderSelect")?.value || appSettings.tts_provider || "edge";
-    const voice = el("abVoiceSelect")?.value || appSettings.tts_voice || "vi-VN-HoaiMyNeural";
+    const customVoice = (el("abCustomVoiceInput")?.value || "").trim();
+    const voice = customVoice || el("abVoiceSelect")?.value || appSettings.tts_voice || "vi-VN-HoaiMyNeural";
     const rate = Number(el("abRateRange")?.value || appSettings.tts_rate || 0.95);
     const narrationMood = el("abMoodSelect")?.value || appSettings.tts_narration_mood || "storytelling";
     const pacing = el("abPacingSelect")?.value || appSettings.tts_pacing || "standard";
     const mastering = el("abMasteringSelect")?.value || appSettings.tts_mastering || "studio";
     const chapterChime = el("abChapterChimeCheckbox") ? !!el("abChapterChimeCheckbox").checked : true;
+    const introOutro = !!el("abIntroOutroCheckbox")?.checked;
     const cleanScript = el("abCleanScriptCheckbox") ? !!el("abCleanScriptCheckbox").checked : true;
     const stripCitations = !!el("abStripCitationsCheckbox")?.checked;
     const stripEnglishGloss = !!el("abStripEnGlossCheckbox")?.checked;
@@ -2166,6 +2240,7 @@
       pacing,
       mastering,
       chapter_chime: chapterChime,
+      intro_outro: introOutro,
       clean_script: cleanScript,
       strip_citations: stripCitations,
       strip_english_gloss: stripEnglishGloss,
@@ -2211,7 +2286,7 @@
       showToast(err.message || "Lỗi khi tạo sách nói", "error");
       if (btn) {
         btn.disabled = false;
-        btn.textContent = "🎧 Tạo Sách nói ngay";
+        btn.textContent = "🎧 Tạo Toàn Bộ Sách Nói";
       }
     }
   }
@@ -2801,6 +2876,28 @@
       }
     });
 
+    // Progressive Disclosure: 5-Agent Pipeline Strip Toggle (collapsed by default)
+    el("btnToggleAgentPipeline")?.addEventListener("click", (e) => {
+      const cards = el("agentPipelineCards");
+      if (!cards) return;
+      const nowOpen = cards.classList.toggle("hidden") === false;
+      const btn = e.currentTarget;
+      btn.setAttribute("aria-expanded", nowOpen ? "true" : "false");
+      btn.classList.toggle("active-tool", nowOpen);
+      btn.textContent = nowOpen ? "✕ Thu gọn 5 Agent" : "⚙ Tùy chỉnh 5 Agent";
+    });
+
+    // Progressive Disclosure: Advanced Dispatch Options Toggle (collapsed by default)
+    el("btnToggleAdvDispatch")?.addEventListener("click", (e) => {
+      const bar = el("advancedDispatchBar");
+      if (!bar) return;
+      const nowOpen = bar.classList.toggle("hidden") === false;
+      const btn = e.currentTarget;
+      btn.setAttribute("aria-expanded", nowOpen ? "true" : "false");
+      btn.classList.toggle("active-tool", nowOpen);
+      btn.textContent = nowOpen ? "✕ Ẩn tùy chọn nâng cao" : "⚙ Tùy chọn dịch nâng cao";
+    });
+
     // Reader Typography Toggle (Literary Serif vs Modern Sans)
     el("btnToggleSerifFont")?.addEventListener("click", (e) => {
       const btn = e.currentTarget;
@@ -2809,25 +2906,30 @@
       showToast(
         isSerif
           ? "Đã bật phông chữ Văn học (Lora Serif) cho Bàn Hiệu Đính Song Ngữ."
-          : "Đã chuyển sang phông chữ Hiện đại (Inter Sans).",
+          : "Đã chuyển sang phông chữ Hiện đại (Plus Jakarta Sans).",
         "info"
       );
     });
 
-    // Theme Toggle (Obsidian Dark vs Warm Paper Light)
+    // Theme Toggle (Warm Charcoal Dark vs Warm Cream Paper Light)
+    const syncThemeColorMeta = (themeName) => {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute("content", themeName === "light" ? "#f7f3eb" : "#101114");
+    };
     el("btnToggleTheme")?.addEventListener("click", () => {
       const root = document.documentElement;
       const current = root.getAttribute("data-theme") || "dark";
       const next = current === "dark" ? "light" : "dark";
       root.setAttribute("data-theme", next);
       root.classList.toggle("dark", next === "dark");
+      syncThemeColorMeta(next);
       try {
         localStorage.setItem("bth_theme", next);
       } catch (_) {}
       showToast(
         next === "light"
-          ? "Đã chuyển sang giao diện Sáng (Màu giấy đọc sách)."
-          : "Đã chuyển sang giao diện Tối (Studio Dark).",
+          ? "Đã chuyển sang giao diện Sáng (Giấy Kem Văn Học)."
+          : "Đã chuyển sang giao diện Tối (Warm Charcoal Studio).",
         "info"
       );
     });
@@ -2838,6 +2940,7 @@
       if (savedTheme === "light" || savedTheme === "dark") {
         document.documentElement.setAttribute("data-theme", savedTheme);
         document.documentElement.classList.toggle("dark", savedTheme === "dark");
+        syncThemeColorMeta(savedTheme);
       }
     } catch (_) {}
 
@@ -2948,6 +3051,7 @@
       document
         .querySelector('.agent-node-card[data-agent-node="2"]')
         ?.classList.toggle("agent-disabled", !ag2Check.checked);
+      updateCompactPipelineBar();
     });
     // 3-level translation mode selector
     let savedMode = "balanced";
@@ -2965,6 +3069,7 @@
       document
         .querySelector('.agent-node-card[data-agent-node="4"]')
         ?.classList.toggle("agent-disabled", !ag4Check.checked);
+      updateCompactPipelineBar();
     });
 
     // Search Input & Quick Chips
@@ -3047,26 +3152,7 @@
     const subGlossaryBtn = el("subtabGlossaryBtn");
     const subBriefBtn = el("subtabBriefBtn");
     const subAudiobookBtn = el("subtabAudiobookBtn");
-    const subBriefPane = el("subtabBriefPane");
-    const subPreviewPane = el("subtabPreviewPane");
-    const subAgentLogsPane = el("subtabAgentLogsPane");
-    const subGlossaryPane = el("subtabGlossaryPane");
-    const subAudiobookPane = el("subtabAudiobookPane");
 
-    function activateSubtab(which) {
-      subPreviewBtn?.classList.toggle("active", which === "preview");
-      subAgentLogsBtn?.classList.toggle("active", which === "agentlogs");
-      subGlossaryBtn?.classList.toggle("active", which === "glossary");
-      subBriefBtn?.classList.toggle("active", which === "brief");
-      subAudiobookBtn?.classList.toggle("active", which === "audiobook");
-
-      subPreviewPane?.classList.toggle("hidden", which !== "preview");
-      subAgentLogsPane?.classList.toggle("hidden", which !== "agentlogs");
-      subGlossaryPane?.classList.toggle("hidden", which !== "glossary");
-      subBriefPane?.classList.toggle("hidden", which !== "brief");
-      subAudiobookPane?.classList.toggle("hidden", which !== "audiobook");
-      if (window.BTHAudiobookPlayer) window.BTHAudiobookPlayer.onTabChanged();
-    }
     subBriefBtn?.addEventListener("click", () => activateSubtab("brief"));
     subAudiobookBtn?.addEventListener("click", () => activateSubtab("audiobook"));
     el("btnQuickOpenAudiobook")?.addEventListener("click", () => {
@@ -3119,6 +3205,37 @@
     }
 
     // Audiobook Studio Controls & Player events
+    el("btnAbToggleStudioTuning")?.addEventListener("click", (e) => {
+      const panel = el("abStudioTuningPanel");
+      if (!panel) return;
+      const nowOpen = panel.classList.toggle("hidden") === false;
+      const btn = e.currentTarget;
+      btn.setAttribute("aria-expanded", nowOpen ? "true" : "false");
+      btn.classList.toggle("active-tool", nowOpen);
+    });
+
+    el("btnAbCopyShareLink")?.addEventListener("click", async () => {
+      if (!activeJobId) return;
+      const url = `${window.location.origin}/listen/${encodeURIComponent(activeJobId)}`;
+      try {
+        await copyTextToClipboard(url);
+        showToast("🔗 Đã copy Link nghe Fonos (gửi qua Zalo hoặc mở trên điện thoại ngay)!", "success");
+      } catch (_) {
+        showToast(`Link nghe: ${url}`, "info");
+      }
+    });
+
+    el("btnAbCopyRssLink")?.addEventListener("click", async () => {
+      if (!activeJobId) return;
+      const url = `${window.location.origin}/api/podcast/${encodeURIComponent(activeJobId)}/feed.xml`;
+      try {
+        await copyTextToClipboard(url);
+        showToast("📡 Đã copy Podcast RSS! Dán vào Apple Podcasts / AntennaPod / Pocket Casts.", "success");
+      } catch (_) {
+        showToast(`Podcast RSS: ${url}`, "info");
+      }
+    });
+
     el("abProviderSelect")?.addEventListener("change", (e) => {
       e.target.dataset.userTouched = "1";
       const prov = e.target.value;
@@ -3158,7 +3275,7 @@
         el("abRateVal").textContent = `${Number(e.target.value).toFixed(2).replace(/\.00$/, ".0")}x`;
       }
     });
-    ["abMoodSelect", "abPacingSelect", "abMasteringSelect", "abChapterChimeCheckbox", "abCleanScriptCheckbox", "abStripCitationsCheckbox", "abStripEnGlossCheckbox"].forEach((id) => {
+    ["abMoodSelect", "abPacingSelect", "abMasteringSelect", "abChapterChimeCheckbox", "abIntroOutroCheckbox", "abCleanScriptCheckbox", "abStripCitationsCheckbox", "abStripEnGlossCheckbox"].forEach((id) => {
       el(id)?.addEventListener("change", (e) => {
         e.target.dataset.userTouched = "1";
       });
@@ -3167,10 +3284,11 @@
     el("btnAbTestCh1")?.addEventListener("click", () => startAudiobookForActiveJob({ chapter_indices: [1], resume: true }));
     el("btnAbCancel")?.addEventListener("click", cancelAudiobookForActiveJob);
     el("btnAbPreviewVoice")?.addEventListener("click", (e) => {
+      const customVoice = (el("abCustomVoiceInput")?.value || "").trim();
       previewTtsVoice(
         {
           provider: el("abProviderSelect")?.value || "edge",
-          voice: el("abVoiceSelect")?.value || "vi-VN-HoaiMyNeural",
+          voice: customVoice || el("abVoiceSelect")?.value || "vi-VN-HoaiMyNeural",
           rate: Number(el("abRateRange")?.value || 0.95),
           narration_mood: el("abMoodSelect")?.value || "storytelling",
           pacing: el("abPacingSelect")?.value || "standard",
@@ -3415,9 +3533,31 @@
     bindEvents();
     checkLlmHealth();
     setInterval(checkLlmHealth, 60000);
+
+    // Support deep-linking: /?job={id}&tab=audiobook (or preview|glossary|brief|agentlogs)
+    const urlParams = new URLSearchParams(window.location.search || "");
+    const deepJobId = (urlParams.get("job") || "").trim();
+    const deepTab = (urlParams.get("tab") || "").trim().toLowerCase();
+    if (deepJobId) {
+      activeJobId = deepJobId;
+    }
+
     await loadSettings();
     await loadTtsCatalog();
     await fetchJobsList();
+
+    if (deepJobId && jobsList.some((j) => j.id === deepJobId)) {
+      selectJob(deepJobId);
+    }
+    if (["preview", "glossary", "brief", "agentlogs", "audiobook"].includes(deepTab)) {
+      activateSubtab(deepTab);
+      if (deepTab === "audiobook") {
+        setTimeout(() => {
+          el("subtabAudiobookPane")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 120);
+      }
+    }
+
     pollTimer = setInterval(fetchJobsList, 1500);
   }
 

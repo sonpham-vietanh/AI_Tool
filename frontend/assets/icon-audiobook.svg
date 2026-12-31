@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="Sách Nói — Tôi Luyện">
+  <defs>
+    <radialGradient id="bg-glow" cx="50%" cy="42%" r="62%">
+      <stop offset="0%" stop-color="#241e16"/>
+      <stop offset="55%" stop-color="#151417"/>
+      <stop offset="100%" stop-color="#111215"/>
+    </radialGradient>
+    <linearGradient id="gold-main" x1="15%" y1="10%" x2="85%" y2="90%">
+      <stop offset="0%" stop-color="#f6d280"/>
+      <stop offset="50%" stop-color="#d99b38"/>
+      <stop offset="100%" stop-color="#a86d1b"/>
+    </linearGradient>
+    <linearGradient id="gold-soft" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f9dc98"/>
+      <stop offset="100%" stop-color="#c98928"/>
+    </linearGradient>
+    <linearGradient id="cup-inner" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2d261d"/>
+      <stop offset="100%" stop-color="#17161a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed dark studio backdrop (maskable-safe) -->
+  <rect width="512" height="512" fill="url(#bg-glow)"/>
+
+  <!-- Subtle studio halo ring inside maskable safe zone -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#d99b38" stroke-opacity="0.16" stroke-width="2"/>
+
+  <!-- Headphones arch -->
+  <path
+    d="M124 274 V236 C124 162 183 108 256 108 C329 108 388 162 388 236 V274"
+    fill="none"
+    stroke="url(#gold-main)"
+    stroke-width="24"
+    stroke-linecap="round"
+  />
+  <!-- Inner highlight on headband -->
+  <path
+    d="M148 214 C162 158 205 126 256 126 C307 126 350 158 364 214"
+    fill="none"
+    stroke="#fae2a8"
+    stroke-opacity="0.35"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+
+  <!-- Left earcup -->
+  <rect x="96" y="248" width="48" height="106" rx="22" fill="url(#gold-main)"/>
+  <rect x="132" y="260" width="22" height="82" rx="11" fill="url(#cup-inner)" stroke="#d99b38" stroke-width="4"/>
+
+  <!-- Right earcup -->
+  <rect x="368" y="248" width="48" height="106" rx="22" fill="url(#gold-main)"/>
+  <rect x="358" y="260" width="22" height="82" rx="11" fill="url(#cup-inner)" stroke="#d99b38" stroke-width="4"/>
+
+  <!-- Studio soundwaves above the open book -->
+  <path
+    d="M214 224 C228 208 242 204 256 204 C270 204 284 208 298 224"
+    fill="none"
+    stroke="url(#gold-soft)"
+    stroke-width="8"
+    stroke-linecap="round"
+    opacity="0.9"
+  />
+  <path
+    d="M232 246 C240 238 248 235 256 235 C264 235 272 238 280 246"
+    fill="none"
+    stroke="url(#gold-soft)"
+    stroke-width="7"
+    stroke-linecap="round"
+    opacity="0.7"
+  />
+
+  <!-- Open audiobook -->
+  <!-- Left page -->
+  <path
+    d="M256 376 C228 362 194 358 172 362 V276 C198 272 230 278 256 296 Z"
+    fill="url(#cup-inner)"
+    stroke="url(#gold-main)"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
+  <!-- Right page -->
+  <path
+    d="M256 376 C284 362 318 358 340 362 V276 C314 272 282 278 256 296 Z"
+    fill="url(#cup-inner)"
+    stroke="url(#gold-main)"
+    stroke-width="10"
+    stroke-linejoin="round"
+  />
+  <!-- Subtle page lines -->
+  <path d="M192 302 C210 301 226 305 240 314" fill="none" stroke="#f0c76e" stroke-opacity="0.55" stroke-width="5" stroke-linecap="round"/>
+  <path d="M192 326 C210 325 226 329 240 338" fill="none" stroke="#f0c76e" stroke-opacity="0.4" stroke-width="5" stroke-linecap="round"/>
+  <path d="M320 302 C302 301 286 305 272 314" fill="none" stroke="#f0c76e" stroke-opacity="0.55" stroke-width="5" stroke-linecap="round"/>
+  <path d="M320 326 C302 325 286 329 272 338" fill="none" stroke="#f0c76e" stroke-opacity="0.4" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- Spine accent dot -->
+  <circle cx="256" cy="384" r="7" fill="url(#gold-soft)"/>
+</svg>

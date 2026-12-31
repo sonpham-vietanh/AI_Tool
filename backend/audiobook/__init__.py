@@ -8,6 +8,12 @@ from .config import (
     AudiobookConfig,
     resolve_default_voice,
 )
+from .delivery import (
+    build_library_catalog,
+    build_podcast_rss_xml,
+    generate_svg_cover,
+    get_or_create_book_cover,
+)
 from .narration_director import (
     MOOD_STYLE_PRESETS,
     NarrationSegment,
@@ -66,4 +72,8 @@ __all__ = [
     "build_audiobook",
     "regenerate_chapter_segment",
     "ffmpeg_available",
+    "generate_svg_cover",
+    "get_or_create_book_cover",
+    "build_library_catalog",
+    "build_podcast_rss_xml",
 ]

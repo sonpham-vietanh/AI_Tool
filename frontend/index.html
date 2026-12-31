@@ -4,10 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BookTranslator Studio — 5-Agent AI Book Translation &amp; Publishing OS</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <meta name="theme-color" content="#101114" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/style.css?v=20261231a" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/style.css?v=20261231b" />
 </head>
 <body class="serif-preview">
 
@@ -34,7 +36,7 @@
         </div>
       </div>
 
-      <!-- Primary New Translation Button -->
+      <!-- Primary New Translation Button + Fonos Listener Portal -->
       <div class="sidebar-cta-wrap">
         <button type="button" id="btnNewCampaignSidebar" class="btn-new-campaign">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -42,6 +44,15 @@
           </svg>
           <span>Dịch &amp; Xuất Bản Sách Mới</span>
         </button>
+
+        <a href="/listen" class="btn-listen-portal sidebar-listen-portal" title="Mở ứng dụng nghe sách nói kiểu Fonos dành cho người nghe">
+          <span class="listen-portal-icon">🎧</span>
+          <span class="listen-portal-text">
+            <strong>Kệ Sách Nói</strong>
+            <small>Giao diện Người Nghe</small>
+          </span>
+          <span class="listen-portal-arrow">↗</span>
+        </a>
       </div>
 
       <!-- Workspace Mode Switcher in Sidebar -->
@@ -159,11 +170,9 @@
             </select>
           </div>
 
-          <button type="button" id="btnRefreshModelsQuick" class="btn-icon-sm" title="Quét danh sách Model mới nhất từ API Gateway & Gemini">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>
-            </svg>
-          </button>
+          <a href="/listen" class="btn-listen-portal topbar-listen-portal" title="Mở Kệ Sách Nói (Giao diện Người Nghe kiểu Fonos)">
+            <span>🎧 Kệ Sách Nói</span>
+          </a>
 
           <button type="button" id="btnToggleSerifFont" class="btn-icon-sm active-tool" title="Đổi phông chữ đọc sách (Serif Văn học / Sans Hiện đại)">
             <span style="font-family: 'Lora', serif; font-weight: 600; font-size: 0.8rem;">Aa</span>
@@ -172,6 +181,12 @@
           <button type="button" id="btnToggleTheme" class="btn-icon-sm" title="Chuyển chế độ Sáng (Giấy đọc sách) / Tối (Studio)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+            </svg>
+          </button>
+
+          <button type="button" id="btnRefreshModelsQuick" class="btn-icon-sm" title="Quét danh sách Model mới nhất từ API Gateway & Gemini">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/>
             </svg>
           </button>
         </div>
@@ -185,8 +200,21 @@
         <!-- KHỐI 1: TRẠM ĐIỀU PHỐI 5 AGENT & GIAO VIỆC (COLLAPSIBLE WORKBENCH) -->
         <section class="composer-card" id="composerSection">
 
-          <!-- 5-AGENT PIPELINE NODES (HORIZONTAL CONNECTED ARCHITECTURE) -->
-          <div class="agent-pipeline-grid" id="agentPipelineCards">
+          <!-- SLEEK 1-LINE 5-AGENT SUMMARY BAR (PROGRESSIVE DISCLOSURE) -->
+          <div class="agent-pipeline-compact-bar" id="agentPipelineCompactBar">
+            <div class="compact-pipeline-left">
+              <span class="compact-pipeline-label">5-AGENT PIPELINE</span>
+              <span class="compact-model-badge" id="compactModelBadge">Claude Opus 5.5</span>
+              <span class="compact-status-pill is-on" id="compactGlossaryBadge">Từ điển A2: Bật</span>
+              <span class="compact-status-pill is-on" id="compactEditorBadge">Biên tập A4: Bật</span>
+            </div>
+            <button type="button" id="btnToggleAgentPipeline" class="btn-compact-toggle" aria-expanded="false" aria-controls="agentPipelineCards">
+              ⚙ Tùy chỉnh 5 Agent
+            </button>
+          </div>
+
+          <!-- 5-AGENT PIPELINE NODES (COLLAPSED BY DEFAULT FOR CALM WORKSPACE) -->
+          <div class="agent-pipeline-grid hidden" id="agentPipelineCards">
             <!-- AGENT 1 -->
             <div class="agent-node-card" data-agent-node="1">
               <div class="agent-node-top">
@@ -324,12 +352,17 @@
                 </button>
               </div>
 
-              <div class="quick-book-chips">
-                <span class="chip-hint">Gợi ý:</span>
-                <button type="button" class="quick-chip" data-sample="Atomic Habits">Atomic Habits</button>
-                <button type="button" class="quick-chip" data-sample="Deep Work">Deep Work</button>
-                <button type="button" class="quick-chip" data-sample="The Psychology of Money">Psychology of Money</button>
-                <button type="button" class="quick-chip" data-sample="Thinking, Fast and Slow">Thinking, Fast &amp; Slow</button>
+              <div class="dispatcher-top-right">
+                <div class="quick-book-chips">
+                  <span class="chip-hint">Gợi ý:</span>
+                  <button type="button" class="quick-chip" data-sample="Atomic Habits">Atomic Habits</button>
+                  <button type="button" class="quick-chip" data-sample="Deep Work">Deep Work</button>
+                  <button type="button" class="quick-chip" data-sample="The Psychology of Money">Psychology of Money</button>
+                  <button type="button" class="quick-chip" data-sample="Thinking, Fast and Slow">Thinking, Fast &amp; Slow</button>
+                </div>
+                <button type="button" id="btnToggleAdvDispatch" class="btn-compact-toggle" aria-expanded="false" aria-controls="advancedDispatchBar">
+                  ⚙ Tùy chọn dịch nâng cao
+                </button>
               </div>
             </div>
 
@@ -442,8 +475,8 @@
               </div>
             </div>
 
-            <!-- COMPACT PARAMETER RIBBON (GENRE · SAMPLE RANGE · CUSTOM PROMPT · GLOSSARY GATE) -->
-            <div class="advanced-dispatch-bar">
+            <!-- COMPACT PARAMETER RIBBON (COLLAPSED BY DEFAULT — 1 CLICK TO EXPAND) -->
+            <div id="advancedDispatchBar" class="advanced-dispatch-bar hidden">
               <div class="adv-field">
                 <label for="translateModeSelect">Chế độ dịch</label>
                 <select id="translateModeSelect" class="input-select-sm" title="Nhanh: 1 lượt, batch lớn. Cân bằng: 1 lượt + BOOK BRIEF tự động. Chất lượng cao: thêm lượt biên tập Agent 4, batch nhỏ.">
@@ -788,23 +821,24 @@
                     </div>
                     <div class="ab-header-actions">
                       <button type="button" id="btnAbPreviewVoice" class="btn btn-ghost-sm" title="Nghe thử giọng đọc bằng đúng đoạn mở đầu cuốn sách này">
-                        🔊 Nghe thử sách này
+                        🔊 Nghe thử
                       </button>
                       <button type="button" id="btnAbTestCh1" class="btn btn-secondary btn-sm" title="Chỉ thu âm Chương 1 (~15 giây) để nghe thử chất giọng, nhịp thở & Read-Along trước khi làm cả cuốn">
-                        ⚡ Thử Chương 1
+                        ⚡ Tạo Chương 1
                       </button>
                       <button type="button" id="btnAbCancel" class="btn btn-danger-sm hidden">
                         ⏹ Dừng thu âm
                       </button>
                       <button type="button" id="btnAbStart" class="btn btn-primary btn-sm">
-                        🎧 Tạo Sách nói ngay
+                        🎧 Tạo Toàn Bộ Sách Nói
                       </button>
                     </div>
                   </div>
 
-                  <div class="ab-controls-grid">
+                  <!-- Primary Simple Row: TTS Provider + Voice (+ optional Custom Voice ID) + Studio Tuning Toggle -->
+                  <div class="ab-primary-controls">
                     <div class="ab-field">
-                      <label for="abProviderSelect">Nguồn giọng đọc (TTS Engine)</label>
+                      <label for="abProviderSelect">Hãng giọng đọc (TTS Engine)</label>
                       <select id="abProviderSelect" class="input-select-sm">
                         <option value="gemini">Google Gemini 3.8 TTS (9.5/10 · Nhấn nhá cảm xúc · Có Free Tier)</option>
                         <option value="vieneu">VieNeu v4 Cloud (9.3/10 · Giọng Việt 3 miền · ~15k–24kđ/cuốn)</option>
@@ -820,130 +854,155 @@
 
                     <div class="ab-field">
                       <label for="abVoiceSelect">Giọng đọc</label>
-                      <select id="abVoiceSelect" class="input-select-sm"></select>
-                    </div>
-
-                    <div class="ab-field">
-                      <label for="abMoodSelect">Phong cách đọc &amp; Nhấn nhá</label>
-                      <select id="abMoodSelect" class="input-select-sm">
-                        <option value="storytelling" selected>🎙️ Trầm ấm · Kể chuyện (Khuyên dùng)</option>
-                        <option value="educational">🎓 Sư phạm · Rõ ràng, mạch lạc</option>
-                        <option value="focus">🎯 Tập trung sâu · Điềm tĩnh</option>
-                        <option value="bedtime">🌙 Thư giãn · Đọc trước khi ngủ</option>
-                      </select>
-                    </div>
-
-                    <div class="ab-field">
-                      <label for="abPacingSelect">Nhịp thở &amp; Ngắt câu</label>
-                      <select id="abPacingSelect" class="input-select-sm">
-                        <option value="relaxed">Thư thái (Nghỉ dài, dễ ngẫm)</option>
-                        <option value="standard" selected>Chuẩn sách nói (ACX / Audible)</option>
-                        <option value="brisk">Nhanh gọn (Tiết kiệm thời gian)</option>
-                      </select>
-                    </div>
-
-                    <div class="ab-field">
-                      <label for="abMasteringSelect">Hậu kỳ phòng thu (FFmpeg)</label>
-                      <select id="abMasteringSelect" class="input-select-sm">
-                        <option value="studio" selected>Chuẩn ACX (-18 LUFS · EQ ấm · Khử xì)</option>
-                        <option value="fast">Nhanh (EQ + Limiter)</option>
-                        <option value="off">Tắt (Âm thanh gốc)</option>
-                      </select>
-                    </div>
-
-                    <div class="ab-field">
-                      <div class="field-label-row">
-                        <label for="abRateRange">Tốc độ thu âm</label>
-                        <strong id="abRateVal" class="text-xs">0.95x</strong>
+                      <div class="ab-voice-stack">
+                        <select id="abVoiceSelect" class="input-select-sm"></select>
+                        <input
+                          type="text"
+                          id="abCustomVoiceInput"
+                          class="input-text-sm ab-custom-voice-input"
+                          placeholder="Hoặc dán Voice ID / Voice Clone tùy chỉnh..."
+                          autocomplete="off"
+                          title="Nếu điền ô này, hệ thống sẽ ưu tiên dùng Voice ID / Voice Clone này thay cho giọng trong danh sách"
+                        />
                       </div>
-                      <input type="range" id="abRateRange" min="0.7" max="1.5" step="0.05" value="0.95" class="input-range" />
+                    </div>
+
+                    <div class="ab-tuning-toggle-wrap">
+                      <button type="button" id="btnAbToggleStudioTuning" class="btn btn-secondary btn-sm ab-tuning-toggle-btn" aria-expanded="false" aria-controls="abStudioTuningPanel">
+                        🎚️ Tinh chỉnh phòng thu
+                      </button>
                     </div>
                   </div>
 
-                  <div class="ab-checks-strip">
-                    <label class="check-label text-xs" title="Tự động bỏ số trang, header/footer lặp lại trên PDF, URL và chuẩn hóa số La Mã, ngày giờ, viết tắt">
-                      <input type="checkbox" id="abCleanScriptCheckbox" checked />
-                      <span>Chuẩn hóa kịch bản nói &amp; lọc rác</span>
-                    </label>
-                    <label class="check-label text-xs" title="Chèn tiếng chuông harp dịu nhẹ mở đầu mỗi chương chuẩn Fonos / Audible">
-                      <input type="checkbox" id="abChapterChimeCheckbox" checked />
-                      <span>🔔 Nhạc hiệu chuyển chương</span>
-                    </label>
-                    <label class="check-label text-xs" title="Bỏ trích dẫn học thuật trong ngoặc như (Smith &amp; Jones, 2020) để nghe mượt như sách nói thật">
-                      <input type="checkbox" id="abStripCitationsCheckbox" />
-                      <span>Bỏ trích dẫn học thuật (Author, 2020)</span>
-                    </label>
-                    <label class="check-label text-xs" title="Bỏ phần chú thích tiếng Anh trong ngoặc đơn kiểu (active learning) để tránh lặp ý khi nghe">
-                      <input type="checkbox" id="abStripEnGlossCheckbox" />
-                      <span>Bỏ ngoặc tiếng Anh lặp nghĩa</span>
-                    </label>
-                    <button type="button" id="btnAbTogglePhase2" class="btn btn-ghost-sm ab-phase2-toggle-btn" aria-expanded="false" aria-controls="abPhase2Panel" title="Phân vai nhiều giọng đọc (Casting) và cấu hình từ điển phát âm riêng cho cuốn sách này">
-                      🎭 Đa giọng &amp; Phát âm <span id="abPhase2Badge" class="badge-pill ab-phase2-badge">0</span>
-                    </button>
-                  </div>
-
-                  <!-- Phase 2: Collapsible Multi-Voice Casting & Pronunciation Dictionary -->
-                  <div id="abPhase2Panel" class="ab-phase2-panel hidden">
-                    <div class="ab-phase2-grid">
-                      <div class="ab-casting-section">
-                        <div class="ab-phase2-sec-head">
-                          <strong>🎭 Đa giọng đọc (Multi-Voice Casting)</strong>
-                          <span class="text-muted text-xs">Bỏ trống để dùng giọng chính</span>
-                        </div>
-                        <div class="ab-casting-grid">
-                          <div class="ab-cast-row">
-                            <label for="abCast_CHAPTER_TITLE" data-cast-label="CHAPTER_TITLE">Tiêu đề chương</label>
-                            <select id="abCast_CHAPTER_TITLE" class="input-select-sm ab-cast-select" data-cast-role="CHAPTER_TITLE">
-                              <option value="">— Dùng giọng chính —</option>
-                            </select>
-                          </div>
-                          <div class="ab-cast-row">
-                            <label for="abCast_SUBHEADING" data-cast-label="SUBHEADING">Đề mục phụ</label>
-                            <select id="abCast_SUBHEADING" class="input-select-sm ab-cast-select" data-cast-role="SUBHEADING">
-                              <option value="">— Dùng giọng chính —</option>
-                            </select>
-                          </div>
-                          <div class="ab-cast-row">
-                            <label for="abCast_QUOTE" data-cast-label="QUOTE">Trích dẫn</label>
-                            <select id="abCast_QUOTE" class="input-select-sm ab-cast-select" data-cast-role="QUOTE">
-                              <option value="">— Dùng giọng chính —</option>
-                            </select>
-                          </div>
-                          <div class="ab-cast-row">
-                            <label for="abCast_DIALOGUE" data-cast-label="DIALOGUE">Hội thoại</label>
-                            <select id="abCast_DIALOGUE" class="input-select-sm ab-cast-select" data-cast-role="DIALOGUE">
-                              <option value="">— Dùng giọng chính —</option>
-                            </select>
-                          </div>
-                          <div class="ab-cast-row">
-                            <label for="abCast_KEY_TAKEAWAY" data-cast-label="KEY_TAKEAWAY">Điểm nhấn / Kết luận</label>
-                            <select id="abCast_KEY_TAKEAWAY" class="input-select-sm ab-cast-select" data-cast-role="KEY_TAKEAWAY">
-                              <option value="">— Dùng giọng chính —</option>
-                            </select>
-                          </div>
-                        </div>
+                  <!-- Collapsible Secondary Studio Tuning Panel (Collapsed by Default for Effortless Simplicity) -->
+                  <div id="abStudioTuningPanel" class="ab-studio-tuning-panel hidden">
+                    <div class="ab-controls-grid">
+                      <div class="ab-field">
+                        <label for="abMoodSelect">Phong cách đọc &amp; Nhấn nhá</label>
+                        <select id="abMoodSelect" class="input-select-sm">
+                          <option value="storytelling" selected>🎙️ Trầm ấm · Kể chuyện (Khuyên dùng)</option>
+                          <option value="educational">🎓 Sư phạm · Rõ ràng, mạch lạc</option>
+                          <option value="focus">🎯 Tập trung sâu · Điềm tĩnh</option>
+                          <option value="bedtime">🌙 Thư giãn · Đọc trước khi ngủ</option>
+                        </select>
                       </div>
 
-                      <div class="ab-pron-section">
-                        <div class="ab-phase2-sec-head">
-                          <strong>🗣️ Từ điển phát âm (Pronunciation)</strong>
-                          <span class="text-muted text-xs">Sửa cách đọc tên riêng, viết tắt, thuật ngữ</span>
+                      <div class="ab-field">
+                        <label for="abPacingSelect">Nhịp thở &amp; Ngắt câu</label>
+                        <select id="abPacingSelect" class="input-select-sm">
+                          <option value="relaxed">Thư thái (Nghỉ dài, dễ ngẫm)</option>
+                          <option value="standard" selected>Chuẩn sách nói (ACX / Audible)</option>
+                          <option value="brisk">Nhanh gọn (Tiết kiệm thời gian)</option>
+                        </select>
+                      </div>
+
+                      <div class="ab-field">
+                        <label for="abMasteringSelect">Hậu kỳ phòng thu (FFmpeg)</label>
+                        <select id="abMasteringSelect" class="input-select-sm">
+                          <option value="studio" selected>Chuẩn ACX (-18 LUFS · EQ ấm · Khử xì)</option>
+                          <option value="fast">Nhanh (EQ + Limiter)</option>
+                          <option value="off">Tắt (Âm thanh gốc)</option>
+                        </select>
+                      </div>
+
+                      <div class="ab-field">
+                        <div class="field-label-row">
+                          <label for="abRateRange">Tốc độ thu âm</label>
+                          <strong id="abRateVal" class="text-xs">0.95x</strong>
                         </div>
-                        <div class="ab-pron-add-row">
-                          <input type="text" id="abPronTermInput" class="input-text-sm" placeholder="Từ gốc (VD: TPOT)" autocomplete="off" />
-                          <span class="ab-pron-arrow">→</span>
-                          <input type="text" id="abPronSpokenInput" class="input-text-sm" placeholder="Cách đọc (VD: Ti Pi Ô Ti)" autocomplete="off" />
-                          <button type="button" id="btnAbAddPronTerm" class="btn btn-secondary btn-sm">+ Thêm</button>
-                        </div>
-                        <div id="abPronList" class="ab-pron-list">
-                          <div class="ab-pron-empty text-xs text-muted">Chưa có quy tắc phát âm nào.</div>
-                        </div>
+                        <input type="range" id="abRateRange" min="0.7" max="1.5" step="0.05" value="0.95" class="input-range" />
                       </div>
                     </div>
 
-                    <div class="ab-phase2-footer">
-                      <span id="abPrefsStatus" class="text-xs text-muted">Tự động áp dụng khi thu âm chương mới</span>
-                      <button type="button" id="btnAbSavePrefs" class="btn btn-primary btn-sm">💾 Lưu Đa giọng &amp; Phát âm</button>
+                    <div class="ab-checks-strip">
+                      <label class="check-label text-xs" title="Tự động bỏ số trang, header/footer lặp lại trên PDF, URL và chuẩn hóa số La Mã, ngày giờ, viết tắt">
+                        <input type="checkbox" id="abCleanScriptCheckbox" checked />
+                        <span>Chuẩn hóa kịch bản nói &amp; lọc rác</span>
+                      </label>
+                      <label class="check-label text-xs" title="Chèn tiếng chuông harp dịu nhẹ mở đầu mỗi chương chuẩn Fonos / Audible">
+                        <input type="checkbox" id="abChapterChimeCheckbox" checked />
+                        <span>🔔 Nhạc hiệu chuyển chương</span>
+                      </label>
+                      <label class="check-label text-xs" title="Tự động thêm lời chào mở đầu &amp; lời kết cảm ơn chuẩn sách nói Fonos">
+                        <input type="checkbox" id="abIntroOutroCheckbox" checked />
+                        <span>🎙️ Thêm lời mở đầu &amp; kết thúc sách nói kiểu Fonos</span>
+                      </label>
+                      <label class="check-label text-xs" title="Bỏ trích dẫn học thuật trong ngoặc như (Smith &amp; Jones, 2020) để nghe mượt như sách nói thật">
+                        <input type="checkbox" id="abStripCitationsCheckbox" />
+                        <span>Bỏ trích dẫn học thuật (Author, 2020)</span>
+                      </label>
+                      <label class="check-label text-xs" title="Bỏ phần chú thích tiếng Anh trong ngoặc đơn kiểu (active learning) để tránh lặp ý khi nghe">
+                        <input type="checkbox" id="abStripEnGlossCheckbox" />
+                        <span>Bỏ ngoặc tiếng Anh lặp nghĩa</span>
+                      </label>
+                      <button type="button" id="btnAbTogglePhase2" class="btn btn-ghost-sm ab-phase2-toggle-btn" aria-expanded="false" aria-controls="abPhase2Panel" title="Phân vai nhiều giọng đọc (Casting) và cấu hình từ điển phát âm riêng cho cuốn sách này">
+                        🎭 Đa giọng &amp; Phát âm <span id="abPhase2Badge" class="badge-pill ab-phase2-badge">0</span>
+                      </button>
+                    </div>
+
+                    <!-- Phase 2: Collapsible Multi-Voice Casting & Pronunciation Dictionary -->
+                    <div id="abPhase2Panel" class="ab-phase2-panel hidden">
+                      <div class="ab-phase2-grid">
+                        <div class="ab-casting-section">
+                          <div class="ab-phase2-sec-head">
+                            <strong>🎭 Đa giọng đọc (Multi-Voice Casting)</strong>
+                            <span class="text-muted text-xs">Bỏ trống để dùng giọng chính</span>
+                          </div>
+                          <div class="ab-casting-grid">
+                            <div class="ab-cast-row">
+                              <label for="abCast_CHAPTER_TITLE" data-cast-label="CHAPTER_TITLE">Tiêu đề chương</label>
+                              <select id="abCast_CHAPTER_TITLE" class="input-select-sm ab-cast-select" data-cast-role="CHAPTER_TITLE">
+                                <option value="">— Dùng giọng chính —</option>
+                              </select>
+                            </div>
+                            <div class="ab-cast-row">
+                              <label for="abCast_SUBHEADING" data-cast-label="SUBHEADING">Đề mục phụ</label>
+                              <select id="abCast_SUBHEADING" class="input-select-sm ab-cast-select" data-cast-role="SUBHEADING">
+                                <option value="">— Dùng giọng chính —</option>
+                              </select>
+                            </div>
+                            <div class="ab-cast-row">
+                              <label for="abCast_QUOTE" data-cast-label="QUOTE">Trích dẫn</label>
+                              <select id="abCast_QUOTE" class="input-select-sm ab-cast-select" data-cast-role="QUOTE">
+                                <option value="">— Dùng giọng chính —</option>
+                              </select>
+                            </div>
+                            <div class="ab-cast-row">
+                              <label for="abCast_DIALOGUE" data-cast-label="DIALOGUE">Hội thoại</label>
+                              <select id="abCast_DIALOGUE" class="input-select-sm ab-cast-select" data-cast-role="DIALOGUE">
+                                <option value="">— Dùng giọng chính —</option>
+                              </select>
+                            </div>
+                            <div class="ab-cast-row">
+                              <label for="abCast_KEY_TAKEAWAY" data-cast-label="KEY_TAKEAWAY">Điểm nhấn / Kết luận</label>
+                              <select id="abCast_KEY_TAKEAWAY" class="input-select-sm ab-cast-select" data-cast-role="KEY_TAKEAWAY">
+                                <option value="">— Dùng giọng chính —</option>
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="ab-pron-section">
+                          <div class="ab-phase2-sec-head">
+                            <strong>🗣️ Từ điển phát âm (Pronunciation)</strong>
+                            <span class="text-muted text-xs">Sửa cách đọc tên riêng, viết tắt, thuật ngữ</span>
+                          </div>
+                          <div class="ab-pron-add-row">
+                            <input type="text" id="abPronTermInput" class="input-text-sm" placeholder="Từ gốc (VD: TPOT)" autocomplete="off" />
+                            <span class="ab-pron-arrow">→</span>
+                            <input type="text" id="abPronSpokenInput" class="input-text-sm" placeholder="Cách đọc (VD: Ti Pi Ô Ti)" autocomplete="off" />
+                            <button type="button" id="btnAbAddPronTerm" class="btn btn-secondary btn-sm">+ Thêm</button>
+                          </div>
+                          <div id="abPronList" class="ab-pron-list">
+                            <div class="ab-pron-empty text-xs text-muted">Chưa có quy tắc phát âm nào.</div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="ab-phase2-footer">
+                        <span id="abPrefsStatus" class="text-xs text-muted">Tự động áp dụng khi thu âm chương mới</span>
+                        <button type="button" id="btnAbSavePrefs" class="btn btn-primary btn-sm">💾 Lưu Đa giọng &amp; Phát âm</button>
+                      </div>
                     </div>
                   </div>
 
@@ -968,6 +1027,28 @@
                   </div>
                   <div class="progress-track">
                     <div class="progress-fill" id="abProgressFill" style="width: 0%"></div>
+                  </div>
+                </div>
+
+                <!-- Listener Delivery Banner (Fonos Player, Share Link & Podcast RSS) -->
+                <div id="abDeliveryBar" class="ab-delivery-bar hidden">
+                  <div class="ab-delivery-info">
+                    <span class="ab-delivery-dot"></span>
+                    <div>
+                      <strong>🎧 Sách nói đã sẵn sàng phát &amp; chia sẻ cho người nghe</strong>
+                      <div class="text-xs text-muted">Mở giao diện Fonos toàn màn hình, gửi link qua Zalo hoặc đăng ký qua Apple/Google Podcasts</div>
+                    </div>
+                  </div>
+                  <div class="ab-delivery-actions">
+                    <a id="btnAbOpenFonos" href="/listen" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm">
+                      🎧 Mở Trình Phát Fonos
+                    </a>
+                    <button type="button" id="btnAbCopyShareLink" class="btn btn-secondary btn-sm">
+                      🔗 Copy Link Nghe (Gửi Zalo)
+                    </button>
+                    <button type="button" id="btnAbCopyRssLink" class="btn btn-outline-sm">
+                      📡 Copy Podcast RSS
+                    </button>
                   </div>
                 </div>
 
@@ -1360,7 +1441,7 @@
   <!-- TOAST CONTAINER -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="assets/audiobook_player.js?v=20261231a"></script>
-  <script src="assets/app.js?v=20261231a"></script>
+  <script src="assets/audiobook_player.js?v=20261231b"></script>
+  <script src="assets/app.js?v=20261231b"></script>
 </body>
 </html>

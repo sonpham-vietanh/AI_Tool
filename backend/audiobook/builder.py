@@ -972,6 +972,37 @@ async def build_audiobook(
         raise RuntimeError("Kịch bản sách nói trống sau khi làm sạch.")
 
     total_chapters = len(chapter_plans)
+    if getattr(config, "intro_outro", False):
+        clean_title = (book_title or "Sách nói").strip().rstrip(".!?…") or "Sách nói"
+        for ch_pos, (ch, packed_beats, _t_hash) in enumerate(chapter_plans, start=1):
+            if ch.index == 1 or ch_pos == 1:
+                if ch_pos == 1:
+                    intro_text = f"Chào mừng bạn đến với sách nói {clean_title}."
+                    packed_beats.insert(
+                        0,
+                        NarrationSegment(
+                            kind="CHAPTER_TITLE",
+                            text=intro_text,
+                            paragraph_index=0,
+                            pause_before_ms=400,
+                            pause_after_ms=1100,
+                            is_title=True,
+                            spoken_text=_apply_pronunciation_dict_safe(intro_text, pron_dict) if pron_dict else "",
+                        ),
+                    )
+            if ch.index == total_chapters or ch_pos == total_chapters:
+                if ch_pos == total_chapters:
+                    outro_text = f"Bạn vừa nghe xong trọn bộ sách nói {clean_title}. Cảm ơn bạn đã lắng nghe."
+                    packed_beats.append(
+                        NarrationSegment(
+                            kind="KEY_TAKEAWAY",
+                            text=outro_text,
+                            paragraph_index=len(ch.paragraphs) + 1,
+                            pause_before_ms=1200,
+                            pause_after_ms=1500,
+                            spoken_text=_apply_pronunciation_dict_safe(outro_text, pron_dict) if pron_dict else "",
+                        ),
+                    )
     requested_set = (
         {int(i) for i in config.chapter_indices if 1 <= int(i) <= total_chapters}
         if config.chapter_indices

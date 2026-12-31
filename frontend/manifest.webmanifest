@@ -1,0 +1,37 @@
+{
+  "name": "Sách Nói — Tôi Luyện",
+  "short_name": "Sách Nói",
+  "description": "Thư viện sách nói & trình phát chuẩn phòng thu — nghe mọi lúc, hỗ trợ tải offline.",
+  "start_url": "/listen",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#111215",
+  "theme_color": "#d99b38",
+  "icons": [
+    {
+      "src": "/assets/icon-audiobook.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-audiobook.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icon-audiobook.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icon-audiobook.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}
