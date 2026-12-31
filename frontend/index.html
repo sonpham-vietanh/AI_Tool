@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/style.css?v=20261231b" />
+  <link rel="stylesheet" href="assets/style.css?v=20261231d" />
 </head>
 <body class="serif-preview">
 
@@ -840,6 +840,7 @@
                     <div class="ab-field">
                       <label for="abProviderSelect">Hãng giọng đọc (TTS Engine)</label>
                       <select id="abProviderSelect" class="input-select-sm">
+                        <option value="vieneu_local">🎙️ VieNeu-TTS Nội bộ (Miễn phí 0-Key · 48kHz · Clone Giọng Riêng)</option>
                         <option value="gemini">Google Gemini 3.8 TTS (9.5/10 · Nhấn nhá cảm xúc · Có Free Tier)</option>
                         <option value="vieneu">VieNeu v4 Cloud (9.3/10 · Giọng Việt 3 miền · ~15k–24kđ/cuốn)</option>
                         <option value="vbee">Vbee Studio TTS (9.5/10 · Chuẩn Fonos / Voiz FM · SSML)</option>
@@ -868,9 +869,46 @@
                     </div>
 
                     <div class="ab-tuning-toggle-wrap">
+                      <button type="button" id="btnAbToggleVoiceClone" class="btn btn-secondary btn-sm ab-vclone-toggle-btn" aria-expanded="false" aria-controls="abVoiceClonePanel" title="Tải file ghi âm 5–15 giây (TVC / giọng thật) để server tự mô phỏng giọng đọc sách nói">
+                        🎙️ Clone Giọng Riêng <span id="abVcCountBadge" class="badge-pill ab-phase2-badge">0</span>
+                      </button>
                       <button type="button" id="btnAbToggleStudioTuning" class="btn btn-secondary btn-sm ab-tuning-toggle-btn" aria-expanded="false" aria-controls="abStudioTuningPanel">
                         🎚️ Tinh chỉnh phòng thu
                       </button>
+                    </div>
+                  </div>
+
+                  <!-- Self-Hosted Voice Cloning Panel (VieNeu-TTS ONNX Local) -->
+                  <div id="abVoiceClonePanel" class="ab-vclone-panel hidden">
+                    <div class="ab-vclone-head">
+                      <div>
+                        <strong>🎙️ Kho Giọng Mô Phỏng Nội Bộ (Tự chạy trên server — 0 phí API)</strong>
+                        <p class="text-muted text-xs">
+                          Tải 1 đoạn ghi âm sạch <strong>5–15 giây</strong> (.WAV, .MP3, .M4A — thu khô không nhạc nền, đọc giọng kể chuyện tự nhiên). Server sẽ tự tách màu giọng và dùng để đọc toàn bộ sách của bạn.
+                        </p>
+                      </div>
+                      <span id="vcEngineStatusBadge" class="badge-pill">ONNX 48kHz</span>
+                    </div>
+
+                    <div class="ab-vclone-upload-row">
+                      <input type="text" id="vcNameInput" class="input-text-sm" placeholder="Đặt tên giọng (VD: Giọng TVC - Anh Minh)" autocomplete="off" />
+                      <select id="vcGenderSelect" class="input-select-sm vc-gender-select" title="Giới tính giọng đọc">
+                        <option value="female">Giọng Nữ</option>
+                        <option value="male">Giọng Nam</option>
+                        <option value="unknown">Khác</option>
+                      </select>
+                      <input type="file" id="vcFileInput" class="vc-file-input" accept=".wav,.mp3,.m4a,.aac,.ogg,.opus,.flac,.webm" />
+                      <label class="check-label text-xs" title="Tự động lọc tiếng ồn nhẹ trên file mẫu trước khi mô phỏng">
+                        <input type="checkbox" id="vcDenoiseCheckbox" checked />
+                        <span>Khử nhiễu</span>
+                      </label>
+                      <button type="button" id="btnVcUpload" class="btn btn-primary btn-sm">
+                        ⬆ Lưu Giọng Clone
+                      </button>
+                    </div>
+
+                    <div id="vcListContainer" class="ab-vclone-list">
+                      <div class="text-xs text-muted">Chưa có giọng clone nào. Tải file 5–15 giây ở trên để tạo giọng đọc riêng của bạn!</div>
                     </div>
                   </div>
 
@@ -1330,6 +1368,7 @@
             <div class="field-block">
               <label for="settingTtsProviderSelect">Nguồn giọng đọc mặc định</label>
               <select id="settingTtsProviderSelect" class="input-select">
+                <option value="vieneu_local">🎙️ VieNeu-TTS Nội bộ (Miễn phí 0-Key · 48kHz · Clone Giọng Riêng)</option>
                 <option value="gemini">Google Gemini 3.8 TTS (9.5/10 · Nhấn nhá cảm xúc · Có Free Tier)</option>
                 <option value="vieneu">VieNeu v4 Cloud (9.3/10 · Giọng Việt 3 miền · ~15k–24kđ/cuốn)</option>
                 <option value="vbee">Vbee Studio TTS (9.5/10 · Chuẩn Fonos / Voiz FM · SSML)</option>
@@ -1442,6 +1481,6 @@
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="assets/audiobook_player.js?v=20261231b"></script>
-  <script src="assets/app.js?v=20261231b"></script>
+  <script src="assets/app.js?v=20261231d"></script>
 </body>
 </html>

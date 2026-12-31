@@ -25,6 +25,7 @@ import httpx
 from .config import AudiobookConfig
 from .mastering import make_room_tone_mp3
 from .narration_director import SegmentKind, normalize_vietnamese_for_speech, resolve_style_for_role
+from .voice_clones import LocalVieNeuEngine
 
 logger = logging.getLogger(__name__)
 
@@ -1022,6 +1023,13 @@ async def synthesize_text_with_timings(
                         res = await _synthesize_google_tts(clean, config)
                         audio_bytes, ext = res[0], res[1]
                         timings = res[2] if len(res) == 3 else None
+            elif config.provider == "vieneu_local":
+                audio_bytes, ext = await LocalVieNeuEngine.synthesize_async(
+                    clean,
+                    voice_id=config.effective_voice(),
+                    rate=float(config.rate),
+                    storage_dir=(cache.cache_dir.parent if cache is not None else None),
+                )
             elif config.provider == "azure":
                 audio_bytes, ext = await _synthesize_azure(clean, config, role=role)
             elif config.provider == "vieneu":

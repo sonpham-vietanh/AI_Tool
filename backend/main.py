@@ -25,6 +25,7 @@ from .audiobook import (
     AudiobookConfig,
     AudioChunkCache,
     CASTING_ROLES as TTS_CASTING_ROLES,
+    LocalVieNeuEngine,
     MOOD_STYLE_PRESETS as TTS_MOOD_PRESETS,
     PROVIDER_INFO as TTS_PROVIDER_INFO,
     VOICE_CATALOG as TTS_VOICE_CATALOG,
@@ -32,13 +33,18 @@ from .audiobook import (
     build_chapter_outline,
     build_library_catalog,
     build_podcast_rss_xml,
+    create_cloned_voice,
     cues_to_srt,
     cues_to_vtt,
+    delete_cloned_voice,
     extract_book_chapters,
     extract_opening_excerpt,
     ffmpeg_available,
     generate_catchup_recap,
+    get_cloned_voice,
+    get_cloned_voice_audio_path,
     get_or_create_book_cover,
+    list_cloned_voices,
     normalize_pronunciation_dict,
     regenerate_chapter_segment,
     synthesize_sample,
@@ -2357,7 +2363,10 @@ async def api_audiobook_voices() -> Dict[str, Any]:
     )
     gw_url = (GLOBAL_SETTINGS.base_url or "").lower()
     is_official_openai = "api.openai.com" in gw_url or not gw_url
+    local_engine_status = LocalVieNeuEngine.get_status()
+    cloned_voices = list_cloned_voices(STORAGE_DIR)
     provider_ready = {
+        "vieneu_local": bool(local_engine_status.get("installed")),
         "gemini": has_tts_key or has_gm_key,
         "vieneu": has_tts_key or bool((os.environ.get("BTH_VIENEU_API_KEY") or "").strip()),
         "vbee": has_tts_key or bool((os.environ.get("BTH_VBEE_API_KEY") or "").strip()),
@@ -2368,15 +2377,113 @@ async def api_audiobook_voices() -> Dict[str, Any]:
         "edge": True,
         "google_tts": True,
     }
+    voices_payload: Dict[str, List[Dict[str, Any]]] = {
+        k: list(v) for k, v in TTS_VOICE_CATALOG.items()
+    }
+    clone_items = [
+        {
+            "id": cv["id"],
+            "name": f"🎙️ [Clone] {cv['name']} ({cv.get('duration_sec', 0):.1f}s)",
+            "lang": "vi",
+            "gender": cv.get("gender") or "unknown",
+            "is_clone": True,
+        }
+        for cv in cloned_voices
+    ]
+    voices_payload["vieneu_local"] = clone_items + voices_payload.get("vieneu_local", [])
     return {
         "ok": True,
         "providers": TTS_PROVIDER_INFO,
-        "voices": TTS_VOICE_CATALOG,
+        "voices": voices_payload,
+        "cloned_voices": cloned_voices,
+        "local_clone_engine": local_engine_status,
         "casting_roles": TTS_CASTING_ROLES,
         "moods": {k: {"id": k, "label": v["label"]} for k, v in TTS_MOOD_PRESETS.items()},
         "provider_ready": provider_ready,
         "ffmpeg_available": ffmpeg_available(),
     }
+
+
+@app.get("/api/audiobook/voice-clones")
+async def api_list_voice_clones() -> Dict[str, Any]:
+    return {
+        "ok": True,
+        "voices": list_cloned_voices(STORAGE_DIR),
+        "engine": LocalVieNeuEngine.get_status(),
+    }
+
+
+@app.post("/api/audiobook/voice-clones")
+async def api_upload_voice_clone(
+    file: UploadFile = File(...),
+    name: str = Form(...),
+    description: str = Form(default=""),
+    gender: str = Form(default="unknown"),
+    denoise: bool = Form(default=True),
+) -> Dict[str, Any]:
+    raw = await file.read()
+    try:
+        voice = await asyncio.to_thread(
+            create_cloned_voice,
+            name=name,
+            audio_bytes=raw,
+            original_filename=file.filename or "sample.wav",
+            description=description,
+            gender=gender,
+            denoise=denoise,
+            storage_dir=STORAGE_DIR,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Failed creating cloned voice: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Không thể lưu giọng mẫu: {exc}")
+    return {"ok": True, "voice": voice, "voices": list_cloned_voices(STORAGE_DIR)}
+
+
+@app.get("/api/audiobook/voice-clones/{voice_id}/sample")
+async def api_get_voice_clone_sample(voice_id: str) -> FileResponse:
+    wav_path = get_cloned_voice_audio_path(voice_id, STORAGE_DIR)
+    if not wav_path:
+        raise HTTPException(status_code=404, detail="Không tìm thấy file giọng mẫu này.")
+    return FileResponse(path=str(wav_path), media_type="audio/wav")
+
+
+class VoiceClonePreviewRequest(BaseModel):
+    text: Optional[str] = None
+    rate: Optional[float] = None
+
+
+@app.post("/api/audiobook/voice-clones/{voice_id}/preview")
+async def api_preview_voice_clone(
+    voice_id: str, req: Optional[VoiceClonePreviewRequest] = None
+) -> Response:
+    meta = get_cloned_voice(voice_id, STORAGE_DIR)
+    if not meta:
+        raise HTTPException(status_code=404, detail="Không tìm thấy giọng clone này.")
+    sample_text = (req.text if req and req.text else "").strip() or (
+        "Xin chào, đây là giọng đọc mô phỏng trực tiếp trên máy chủ riêng của bạn. "
+        "Từng trang sách giáo dục nay sẽ được kể lại thật trầm ấm và tự nhiên."
+    )
+    rate = float(req.rate) if req and req.rate is not None else 0.95
+    ab_cfg = AudiobookConfig(provider="vieneu_local", voice=voice_id, rate=rate)
+    tts_cache = AudioChunkCache(str(STORAGE_DIR / "tts_cache"))
+    try:
+        audio_bytes, audio_ext = await synthesize_sample(
+            ab_cfg, sample_text=sample_text, cache=tts_cache
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    media_type = "audio/wav" if audio_ext == "wav" else "audio/mpeg"
+    return Response(content=audio_bytes, media_type=media_type)
+
+
+@app.delete("/api/audiobook/voice-clones/{voice_id}")
+async def api_delete_voice_clone(voice_id: str) -> Dict[str, Any]:
+    removed = delete_cloned_voice(voice_id, STORAGE_DIR)
+    if not removed:
+        raise HTTPException(status_code=404, detail="Không tìm thấy giọng clone để xóa.")
+    return {"ok": True, "voices": list_cloned_voices(STORAGE_DIR)}
 
 
 @app.post("/api/audiobook/preview")

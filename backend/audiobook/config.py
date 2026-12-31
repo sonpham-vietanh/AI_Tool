@@ -20,7 +20,10 @@ CASTING_ROLES: List[Dict[str, str]] = [
 _VALID_CASTING_ROLE_IDS = {role["id"] for role in CASTING_ROLES}
 
 
+from .voice_clones import VIENEU_LOCAL_PRESETS, is_cloned_voice_id
+
 SUPPORTED_TTS_PROVIDERS = (
+    "vieneu_local",
     "gemini",
     "vieneu",
     "vbee",
@@ -34,6 +37,14 @@ SUPPORTED_TTS_PROVIDERS = (
 
 
 PROVIDER_INFO: Dict[str, Dict[str, Any]] = {
+    "vieneu_local": {
+        "id": "vieneu_local",
+        "label": "🎙️ VieNeu-TTS Nội bộ (Miễn phí 0-Key · 48kHz · Clone Giọng Riêng)",
+        "requires_key": False,
+        "default_model": "v3-turbo-onnx",
+        "models": ["v3-turbo-onnx"],
+        "description": "Chạy trực tiếp trên server của bạn (không cần API key, không qua app ngoài): hỗ trợ tải file 5–15 giây để mô phỏng giọng riêng (TVC / giọng thật) + 9 giọng Việt 48kHz chuẩn phòng thu.",
+    },
     "gemini": {
         "id": "gemini",
         "label": "Google Gemini 3.8 TTS (9.5/10 · Nhấn nhá cảm xúc · Có Free Tier)",
@@ -115,6 +126,7 @@ PROVIDER_INFO: Dict[str, Dict[str, Any]] = {
 
 
 VOICE_CATALOG: Dict[str, List[Dict[str, str]]] = {
+    "vieneu_local": list(VIENEU_LOCAL_PRESETS),
     "gemini": [
         {"id": "Sulafat", "name": "Sulafat (Nữ · Trầm ấm, kể chuyện sách nói — Khuyên dùng)", "lang": "multi", "gender": "female"},
         {"id": "Kore", "name": "Kore (Nữ · Sáng rõ, chuyên nghiệp, sư phạm)", "lang": "multi", "gender": "female"},
@@ -233,6 +245,7 @@ VOICE_CATALOG: Dict[str, List[Dict[str, str]]] = {
 
 
 DEFAULT_VOICES_BY_PROVIDER: Dict[str, str] = {
+    "vieneu_local": "Ngọc Huyền",
     "gemini": "Sulafat",
     "vieneu": "duyen-ha-my",
     "vbee": "hn_female_ngochuyen_full_48k-fhg",
@@ -278,6 +291,11 @@ def resolve_effective_voice(provider: str, voice: str, target_lang_code: str = "
     if v in other_known:
         return resolve_default_voice(prov, target_lang_code)
     # Allow custom provider voice IDs (cloned voices, custom Voice Design IDs, custom Azure/Edge voices)
+    if prov == "vieneu_local":
+        if is_cloned_voice_id(v):
+            return v
+        if "Neural" not in v and len(v) <= 64 and not any(ch in v for ch in ("/", "\\", "\n", "\r")):
+            return v
     if prov in ("edge", "azure") and ("Neural" in v or bool(_CUSTOM_VOICE_ID_RE.fullmatch(v))):
         return v
     if prov == "elevenlabs" and len(v) >= 8 and bool(_CUSTOM_VOICE_ID_RE.fullmatch(v)) and "Neural" not in v:

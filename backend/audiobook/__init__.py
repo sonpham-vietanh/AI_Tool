@@ -39,6 +39,15 @@ from .tts_engines import (
     synthesize_text,
     synthesize_text_with_timings,
 )
+from .voice_clones import (
+    LocalVieNeuEngine,
+    create_cloned_voice,
+    delete_cloned_voice,
+    get_cloned_voice,
+    get_cloned_voice_audio_path,
+    is_cloned_voice_id,
+    list_cloned_voices,
+)
 
 __all__ = [
     "AudiobookConfig",
@@ -76,4 +85,11 @@ __all__ = [
     "get_or_create_book_cover",
     "build_library_catalog",
     "build_podcast_rss_xml",
+    "LocalVieNeuEngine",
+    "create_cloned_voice",
+    "delete_cloned_voice",
+    "get_cloned_voice",
+    "get_cloned_voice_audio_path",
+    "is_cloned_voice_id",
+    "list_cloned_voices",
 ]

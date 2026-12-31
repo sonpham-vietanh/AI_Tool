@@ -2,13 +2,15 @@ FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    BTH_DATA_DIR=/data
+    BTH_DATA_DIR=/data \
+    HF_HOME=/data/hf_cache \
+    BTH_VIENEU_LOCAL_THREADS=4
 
 WORKDIR /app
 
-# Phông Unicode hỗ trợ tiếng Việt cho dịch PDF tại chỗ + FFmpeg cho Sách nói (MP3/M4B)
+# Phông Unicode hỗ trợ tiếng Việt cho dịch PDF tại chỗ + FFmpeg & libsndfile1 cho Sách nói & Clone Giọng nội bộ (VieNeu-TTS ONNX)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends fonts-liberation2 ffmpeg \
+    && apt-get install -y --no-install-recommends fonts-liberation2 ffmpeg libsndfile1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .

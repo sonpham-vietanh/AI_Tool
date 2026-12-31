@@ -1892,6 +1892,8 @@
           ttsCatalog = {
             providers: data.providers || {},
             voices: data.voices || {},
+            cloned_voices: Array.isArray(data.cloned_voices) ? data.cloned_voices : [],
+            local_clone_engine: data.local_clone_engine || {},
             provider_ready: data.provider_ready || {},
             casting_roles: Array.isArray(data.casting_roles) ? data.casting_roles : [],
             ffmpeg_available: !!data.ffmpeg_available,
@@ -1907,6 +1909,211 @@
     populateTtsVoiceSelect(el("abVoiceSelect"), studioProv, appSettings.tts_voice);
     populateCastingSelects(studioProv, abVoiceCasting);
     updateAbProviderDesc(studioProv);
+    renderVoiceClonesList();
+  }
+
+  function renderVoiceClonesList() {
+    const list = Array.isArray(ttsCatalog.cloned_voices) ? ttsCatalog.cloned_voices : [];
+    const badge = el("abVcCountBadge");
+    if (badge) badge.textContent = String(list.length);
+
+    const eng = ttsCatalog.local_clone_engine || {};
+    const statusBadge = el("vcEngineStatusBadge");
+    if (statusBadge) {
+      if (eng.installed === false) {
+        statusBadge.textContent = "Chưa cài engine";
+      } else if (eng.loaded) {
+        statusBadge.textContent = `Sẵn sàng · 48kHz (${eng.threads || 4} CPU)`;
+      } else {
+        statusBadge.textContent = `ONNX 48kHz · 0-Key (${eng.threads || 4} CPU)`;
+      }
+    }
+
+    const container = el("vcListContainer");
+    if (!container) return;
+    if (!list.length) {
+      container.innerHTML =
+        '<div class="text-xs text-muted">Chưa có giọng clone nào. Hãy tải 1 đoạn ghi âm sạch 5–15 giây ở trên để tạo giọng đọc riêng của bạn!</div>';
+      return;
+    }
+
+    const genderLabel = { female: "Nữ", male: "Nam", neutral: "Trung tính", unknown: "Tùy chỉnh" };
+    container.innerHTML = list
+      .map((vc) => {
+        const vid = escapeHtml(vc.id);
+        const vname = escapeHtml(vc.name || vc.id);
+        const dur = Number(vc.duration_sec || 0).toFixed(1);
+        const g = genderLabel[vc.gender] || "Tùy chỉnh";
+        const sampleUrl = escapeHtml(vc.sample_url || `/api/audiobook/voice-clones/${encodeURIComponent(vc.id)}/sample`);
+        return `
+          <div class="vc-item-row" data-vc-id="${vid}">
+            <div class="vc-item-info">
+              <strong>🎙️ ${vname}</strong>
+              <span class="badge-pill">${dur}s · ${g}</span>
+            </div>
+            <div class="vc-item-actions">
+              <button type="button" class="btn btn-ghost-sm" data-vc-sample="${sampleUrl}" data-vc-name="${vname}" title="Nghe lại file ghi âm gốc đã tải lên">▶ Mẫu gốc</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-vc-preview="${vid}" data-vc-name="${vname}" title="AI mô phỏng giọng này đọc thử 1 câu tiếng Việt (lần đầu server sẽ tải model ~30–60s)">🗣️ AI đọc thử</button>
+              <button type="button" class="btn btn-primary btn-sm" data-vc-use="${vid}" data-vc-name="${vname}" title="Chọn giọng này làm giọng đọc sách nói">✓ Dùng đọc sách</button>
+              <button type="button" class="btn btn-danger-sm" data-vc-del="${vid}" data-vc-name="${vname}" title="Xóa giọng clone này">🗑</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    container.querySelectorAll("[data-vc-sample]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const url = btn.getAttribute("data-vc-sample");
+        const vname = btn.getAttribute("data-vc-name") || "Giọng mẫu";
+        const audioEl = el("abPreviewAudio");
+        const row = el("abPreviewPlayerRow");
+        const lbl = el("abPreviewLabel");
+        if (audioEl && url) {
+          if (row) row.classList.remove("hidden");
+          if (lbl) lbl.textContent = `🎧 File ghi âm gốc: ${vname}`;
+          audioEl.src = url;
+          audioEl.play().catch(() => {});
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-vc-preview]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const vid = btn.getAttribute("data-vc-preview");
+        const vname = btn.getAttribute("data-vc-name") || vid;
+        const orig = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "⏳ Đang mô phỏng...";
+        showToast(`🎙️ AI đang mô phỏng giọng "${vname}" (lần đầu tiên sẽ tải model ~30–60s)...`, "info");
+        try {
+          const res = await fetch(`/api/audiobook/voice-clones/${encodeURIComponent(vid)}/preview`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rate: Number(el("abRateRange")?.value || 0.95) }),
+          });
+          if (!res.ok) {
+            const errData = await readJsonSafe(res);
+            throw new Error(detailText(errData) || `Lỗi HTTP ${res.status}`);
+          }
+          const blob = await res.blob();
+          const objUrl = URL.createObjectURL(blob);
+          const audioEl = el("abPreviewAudio");
+          const row = el("abPreviewPlayerRow");
+          const lbl = el("abPreviewLabel");
+          if (audioEl) {
+            if (row) row.classList.remove("hidden");
+            if (lbl) lbl.textContent = `🗣️ AI đọc thử bằng giọng "${vname}":`;
+            audioEl.src = objUrl;
+            audioEl.play().catch(() => {});
+          }
+          showToast(`✅ Đã tạo mẫu đọc thử bằng giọng "${vname}"!`, "success");
+        } catch (err) {
+          showToast(err.message || "Không thể tạo mẫu đọc thử giọng clone.", "error");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = orig;
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-vc-use]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const vid = btn.getAttribute("data-vc-use");
+        const vname = btn.getAttribute("data-vc-name") || vid;
+        const provSel = el("abProviderSelect");
+        if (provSel) {
+          provSel.value = "vieneu_local";
+          provSel.dataset.userTouched = "1";
+        }
+        populateTtsVoiceSelect(el("abVoiceSelect"), "vieneu_local", vid);
+        populateCastingSelects("vieneu_local", collectVoiceCasting());
+        updateAbProviderDesc("vieneu_local");
+        if (el("abVoiceSelect")) el("abVoiceSelect").value = vid;
+        if (el("abCustomVoiceInput")) el("abCustomVoiceInput").value = "";
+        showToast(`✅ Đã chọn giọng "${vname}" — bấm "⚡ Tạo Chương 1" để nghe thử trên sách thật!`, "success");
+      });
+    });
+
+    container.querySelectorAll("[data-vc-del]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const vid = btn.getAttribute("data-vc-del");
+        const vname = btn.getAttribute("data-vc-name") || vid;
+        if (!window.confirm(`Xóa giọng clone "${vname}" khỏi Kho Giọng Riêng?`)) return;
+        try {
+          const res = await fetch(`/api/audiobook/voice-clones/${encodeURIComponent(vid)}`, { method: "DELETE" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          await loadTtsCatalog();
+          showToast(`Đã xóa giọng "${vname}".`, "info");
+        } catch (err) {
+          showToast("Không thể xóa giọng clone.", "error");
+        }
+      });
+    });
+  }
+
+  async function uploadNewVoiceClone() {
+    const fileInp = el("vcFileInput");
+    const nameInp = el("vcNameInput");
+    const genderSel = el("vcGenderSelect");
+    const denoiseChk = el("vcDenoiseCheckbox");
+    const btn = el("btnVcUpload");
+
+    const file = fileInp?.files?.[0];
+    const name = (nameInp?.value || "").trim();
+    if (!name) {
+      showToast("Vui lòng nhập tên giọng (VD: Giọng TVC - Anh Minh).", "warning");
+      nameInp?.focus();
+      return;
+    }
+    if (!file) {
+      showToast("Vui lòng chọn file ghi âm mẫu (.WAV, .MP3, .M4A dài 5–15 giây).", "warning");
+      fileInp?.click();
+      return;
+    }
+
+    const orig = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang xử lý...";
+    }
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("name", name);
+      fd.append("gender", genderSel?.value || "unknown");
+      fd.append("denoise", denoiseChk?.checked ? "true" : "false");
+
+      const res = await fetch("/api/audiobook/voice-clones", { method: "POST", body: fd });
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(detailText(data) || `Lỗi tải giọng mẫu (HTTP ${res.status})`);
+      }
+      if (nameInp) nameInp.value = "";
+      if (fileInp) fileInp.value = "";
+      await loadTtsCatalog();
+
+      const newVoice = data.voice;
+      if (newVoice && newVoice.id) {
+        const provSel = el("abProviderSelect");
+        if (provSel) {
+          provSel.value = "vieneu_local";
+          provSel.dataset.userTouched = "1";
+        }
+        populateTtsVoiceSelect(el("abVoiceSelect"), "vieneu_local", newVoice.id);
+        populateCastingSelects("vieneu_local", collectVoiceCasting());
+        updateAbProviderDesc("vieneu_local");
+        if (el("abVoiceSelect")) el("abVoiceSelect").value = newVoice.id;
+      }
+      showToast(`🎙️ Đã lưu giọng clone "${name}"! Bấm "🗣️ AI đọc thử" hoặc "⚡ Tạo Chương 1" ngay.`, "success");
+    } catch (err) {
+      showToast(err.message || "Không thể lưu giọng clone.", "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = orig || "⬆ Lưu Giọng Clone";
+      }
+    }
   }
 
   function updateAbProviderDesc(provider) {
@@ -3242,7 +3449,25 @@
       populateTtsVoiceSelect(el("abVoiceSelect"), prov, "");
       populateCastingSelects(prov, collectVoiceCasting());
       updateAbProviderDesc(prov);
+      if (prov === "vieneu_local") {
+        const vcPanel = el("abVoiceClonePanel");
+        const vcBtn = el("btnAbToggleVoiceClone");
+        if (vcPanel && vcPanel.classList.contains("hidden")) {
+          vcPanel.classList.remove("hidden");
+          vcBtn?.setAttribute("aria-expanded", "true");
+          vcBtn?.classList.add("active-tool");
+        }
+      }
     });
+
+    el("btnAbToggleVoiceClone")?.addEventListener("click", (e) => {
+      const panel = el("abVoiceClonePanel");
+      if (!panel) return;
+      const nowOpen = panel.classList.toggle("hidden") === false;
+      e.currentTarget.setAttribute("aria-expanded", nowOpen ? "true" : "false");
+      e.currentTarget.classList.toggle("active-tool", nowOpen);
+    });
+    el("btnVcUpload")?.addEventListener("click", uploadNewVoiceClone);
 
     // Phase 2: Collapsible Multi-Voice Casting & Pronunciation Dictionary events
     el("btnAbTogglePhase2")?.addEventListener("click", (e) => {

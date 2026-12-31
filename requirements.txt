@@ -8,3 +8,4 @@ ebooklib>=0.18
 python-docx>=1.1.0
 pymupdf>=1.24.0
 edge-tts>=6.1.12
+vieneu>=3.9.0
