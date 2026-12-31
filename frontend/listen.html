@@ -16,7 +16,7 @@
     href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/assets/listen.css?v=20261231b" />
+  <link rel="stylesheet" href="/assets/listen.css?v=20261231c" />
 </head>
 <body>
   <!-- Single persistent HTML5 audio engine -->
@@ -151,6 +151,18 @@
 
         <div class="player-topbar-right">
           <span id="playerTopOfflinePill" class="status-pill status-offline hidden">✓ Offline</span>
+          <a id="btnTopDownloadChapter" href="#" download class="btn-gold-pill" title="Tải ngay chương đang nghe (.MP3)">
+            <span aria-hidden="true">⬇</span>
+            <span>Tải chương này (.MP3)</span>
+          </a>
+          <div class="dl-menu-wrap">
+            <button type="button" id="btnTopDownloadMenu" class="btn-ghost-pill" aria-expanded="false" aria-haspopup="menu" title="Tải trọn bộ MP3, M4B, ZIP, phụ đề hoặc sách chữ">
+              <span aria-hidden="true">📦</span>
+              <span class="hide-xs">Tải xuống</span>
+              <span aria-hidden="true" style="font-size:0.7rem;opacity:0.8">▾</span>
+            </button>
+            <div id="topDownloadMenu" class="dl-dropdown-menu hidden" role="menu"></div>
+          </div>
           <button type="button" id="btnTopShare" class="btn-ghost-pill" title="Chia sẻ link nghe sách này">
             <span aria-hidden="true">🔗</span>
             <span class="hide-xs">Chia sẻ</span>
@@ -566,7 +578,7 @@
   <!-- Toast Notifications -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="/assets/offline_audio.js?v=20261231b"></script>
-  <script src="/assets/listen.js?v=20261231b"></script>
+  <script src="/assets/offline_audio.js?v=20261231c"></script>
+  <script src="/assets/listen.js?v=20261231c"></script>
 </body>
 </html>

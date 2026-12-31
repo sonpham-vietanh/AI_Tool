@@ -2577,7 +2577,9 @@ async def api_cancel_job_audiobook(job_id: str) -> Dict[str, Any]:
 
 
 @app.get("/api/audio/{job_id}/full")
-async def api_stream_audiobook_full(job_id: str) -> FileResponse:
+async def api_stream_audiobook_full(
+    job_id: str, download: bool = Query(default=False)
+) -> FileResponse:
     job = JOBS.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
@@ -2588,11 +2590,16 @@ async def api_stream_audiobook_full(job_id: str) -> FileResponse:
     safe_path = (OUTPUTS_DIR / Path(str(mp3_fn)).name).resolve()
     if safe_path.parent != OUTPUTS_DIR.resolve() or not safe_path.is_file():
         raise HTTPException(status_code=404, detail="File sách nói không tồn tại.")
+    if download:
+        dl_name = f"{_sanitize_slug(job.get('title') or 'audiobook')}_full.mp3"
+        return FileResponse(path=str(safe_path), media_type="audio/mpeg", filename=dl_name)
     return FileResponse(path=str(safe_path), media_type="audio/mpeg")
 
 
 @app.get("/api/audio/{job_id}/chapter/{chapter_index}")
-async def api_stream_audiobook_chapter(job_id: str, chapter_index: int) -> FileResponse:
+async def api_stream_audiobook_chapter(
+    job_id: str, chapter_index: int, download: bool = Query(default=False)
+) -> FileResponse:
     job = JOBS.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình này.")
@@ -2605,6 +2612,11 @@ async def api_stream_audiobook_chapter(job_id: str, chapter_index: int) -> FileR
     target = (chapters_root / Path(str(match["filename"])).name).resolve()
     if target.parent != chapters_root or not target.is_file():
         raise HTTPException(status_code=404, detail="File âm thanh chương không tồn tại.")
+    if download:
+        slug = _sanitize_slug(job.get("title") or "audiobook", max_len=50)
+        ch_slug = _sanitize_slug(str(match.get("title") or f"chuong_{chapter_index}"), max_len=36)
+        dl_name = f"{slug}_Ch{chapter_index:02d}_{ch_slug}.mp3"
+        return FileResponse(path=str(target), media_type="audio/mpeg", filename=dl_name)
     return FileResponse(path=str(target), media_type="audio/mpeg")
 
 

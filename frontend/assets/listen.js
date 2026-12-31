@@ -990,10 +990,18 @@
       if (ambient) ambient.style.backgroundImage = "none";
     }
 
+    const cleanAuthor =
+      book.author && String(book.author).trim().toLowerCase() !== "unknown"
+        ? String(book.author).trim()
+        : "";
     $("playerFallbackTitle").textContent = book.title || "Sách nói";
-    $("playerFallbackAuthor").textContent = book.author || "";
+    $("playerFallbackAuthor").textContent = cleanAuthor;
     $("playerBookTitle").textContent = book.title || "Sách nói";
-    $("playerBookAuthor").textContent = book.author || "BookTranslator Studio";
+    const authorEl = $("playerBookAuthor");
+    if (authorEl) {
+      authorEl.textContent = cleanAuthor;
+      authorEl.classList.toggle("hidden", !cleanAuthor);
+    }
 
     const voiceBadge = $("playerVoiceBadge");
     if (book.voice || book.provider) {
@@ -1026,6 +1034,7 @@
     if ($("btnNextChapter")) $("btnNextChapter").disabled = pos < 0 || pos >= book.chapters.length - 1;
 
     const streamUrl = getChapterStreamUrl(book, ch);
+    updateTopDownloadControls(book, ch);
     setPitchPreserved(audio);
     audio.src = streamUrl;
     audio.load();
@@ -1594,9 +1603,10 @@
           : isDone
           ? "✓"
           : String(ch.index);
+        const chDlUrl = buildDownloadUrl(getChapterStreamUrl(book, ch));
 
         return `
-          <button type="button" class="chapter-row${isActive ? " is-active" : ""}${isDone ? " is-completed" : ""}" data-ch-idx="${ch.index}">
+          <div class="chapter-row${isActive ? " is-active" : ""}${isDone ? " is-completed" : ""}" data-ch-idx="${ch.index}" role="button" tabindex="0">
             <div class="chapter-left">
               <span class="chapter-idx-badge">${badgeContent}</span>
               <span class="chapter-title-text">${escapeHtml(ch.title || `Chương ${ch.index}`)}</span>
@@ -1604,22 +1614,97 @@
             <div class="chapter-right">
               ${isDone && !isActive ? `<span style="color:var(--success)">✓</span>` : ""}
               <span>${fmtClock(ch.duration_sec || 0)}</span>
+              <a href="${escapeHtml(chDlUrl)}" download class="btn-ch-dl" title="Tải xuống chương ${ch.index} (.MP3)" aria-label="Tải chương ${ch.index} MP3">⬇</a>
             </div>
-          </button>
+          </div>
         `;
       })
       .join("");
 
-    listEl.querySelectorAll("[data-ch-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const idx = Number(btn.getAttribute("data-ch-idx"));
+    listEl.querySelectorAll(".btn-ch-dl").forEach((a) => {
+      a.addEventListener("click", (e) => e.stopPropagation());
+    });
+
+    listEl.querySelectorAll("[data-ch-idx]").forEach((row) => {
+      const activate = () => {
+        const idx = Number(row.getAttribute("data-ch-idx"));
         if (idx === Number(state.currentChapterIdx)) {
           togglePlayPause();
         } else {
           loadChapter(idx, { seekToSec: 0, autoplay: true });
         }
+      };
+      row.addEventListener("click", activate);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activate();
+        }
       });
     });
+  }
+
+  function buildDownloadUrl(streamUrl) {
+    if (!streamUrl) return "#";
+    return streamUrl.includes("?") ? `${streamUrl}&download=1` : `${streamUrl}?download=1`;
+  }
+
+  function updateTopDownloadControls(book, ch) {
+    const chBtn = $("btnTopDownloadChapter");
+    const menu = $("topDownloadMenu");
+    const chDlUrl = ch ? buildDownloadUrl(getChapterStreamUrl(book, ch)) : "#";
+
+    if (chBtn) {
+      chBtn.href = chDlUrl;
+      chBtn.classList.toggle("hidden", !ch);
+      if (ch) {
+        chBtn.title = `Tải ngay Chương ${ch.index}: ${ch.title || ""} (.MP3)`;
+      }
+    }
+
+    if (!menu || !book) return;
+    const items = [];
+    if (ch) {
+      items.push(`<a class="dl-menu-item dl-menu-primary" href="${escapeHtml(chDlUrl)}" download role="menuitem"><span>🎧 Tải chương đang nghe (.MP3)</span><small>Ch.${ch.index}</small></a>`);
+      if (ch.has_sync !== false) {
+        const srtUrl = `/api/audio/${encodeURIComponent(book.id)}/chapter/${encodeURIComponent(ch.index)}/subtitles.srt`;
+        items.push(`<a class="dl-menu-item" href="${escapeHtml(srtUrl)}" download role="menuitem"><span>📝 Tải phụ đề chương này (.SRT)</span><small>SRT</small></a>`);
+      }
+    }
+    const dl = book.downloads || {};
+    if (dl.mp3) {
+      items.push(`<a class="dl-menu-item" href="${escapeHtml(dl.mp3)}" download role="menuitem"><span>🎵 Tải trọn bộ sách nói (.MP3)</span><small>MP3</small></a>`);
+    }
+    if (dl.m4b) {
+      items.push(`<a class="dl-menu-item" href="${escapeHtml(dl.m4b)}" download role="menuitem"><span>📚 Tải cho Apple Books (.M4B)</span><small>M4B</small></a>`);
+    }
+    if (dl.chapters_zip) {
+      items.push(`<a class="dl-menu-item" href="${escapeHtml(dl.chapters_zip)}" download role="menuitem"><span>📦 Tải tất cả các chương (.ZIP)</span><small>ZIP</small></a>`);
+    }
+    const atts = Array.isArray(book.attachments) ? book.attachments : [];
+    if (atts.length) {
+      items.push(`<div class="dl-menu-sep"></div>`);
+      atts.slice(0, 3).forEach((att) => {
+        items.push(`<a class="dl-menu-item" href="${escapeHtml(att.url)}" target="_blank" rel="noopener" download role="menuitem"><span>📄 ${escapeHtml(att.label || "Bản sách chữ")}</span><small>${escapeHtml((att.kind || "").toUpperCase())}</small></a>`);
+      });
+    }
+    items.push(`<div class="dl-menu-sep"></div>`);
+    items.push(`<button type="button" class="dl-menu-item" id="btnMenuSaveOffline" role="menuitem"><span>💾 Lưu nghe Offline trên máy này</span><small>PWA</small></button>`);
+
+    menu.innerHTML = items.join("");
+    menu.querySelector("#btnMenuSaveOffline")?.addEventListener("click", () => {
+      closeTopDownloadMenu();
+      switchPanelTab("delivery");
+      handleSaveBookOffline();
+    });
+    menu.querySelectorAll("a.dl-menu-item").forEach((a) => {
+      a.addEventListener("click", () => closeTopDownloadMenu());
+    });
+  }
+
+  function closeTopDownloadMenu() {
+    $("topDownloadMenu")?.classList.add("hidden");
+    $("btnTopDownloadMenu")?.setAttribute("aria-expanded", "false");
   }
 
   // --------------------------------------------------------------------------
@@ -2204,6 +2289,19 @@
     // Player topbar
     $("btnBackToLibrary")?.addEventListener("click", () => navigateToLibrary(true));
     $("btnTopShare")?.addEventListener("click", shareCurrentBook);
+    $("btnTopDownloadMenu")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const menu = $("topDownloadMenu");
+      if (!menu) return;
+      const open = menu.classList.toggle("hidden") === false;
+      $("btnTopDownloadMenu")?.setAttribute("aria-expanded", String(open));
+    });
+    document.addEventListener("click", (e) => {
+      const wrap = $("btnTopDownloadMenu")?.closest(".dl-menu-wrap");
+      if (wrap && !wrap.contains(e.target)) {
+        closeTopDownloadMenu();
+      }
+    });
 
     // Transport controls
     $("btnPlayPause")?.addEventListener("click", togglePlayPause);
@@ -2345,14 +2443,32 @@
     });
 
     const raBody = $("readAlongBody");
+    const isCueVisible = (body, idx) => {
+      if (!body || idx < 0) return true;
+      const span = body.querySelector(`.ra-cue[data-cue-idx="${idx}"]`);
+      if (!span) return true;
+      const top = span.offsetTop;
+      const bottom = top + span.offsetHeight;
+      return bottom >= body.scrollTop && top <= body.scrollTop + body.clientHeight;
+    };
+    const updateJumpButtonVisibility = () => {
+      if (
+        state.lastActiveCueIdx >= 0 &&
+        (!audio.paused || (audio.currentTime || 0) > 0.5) &&
+        !isCueVisible(raBody, state.lastActiveCueIdx)
+      ) {
+        $("btnJumpToActive")?.classList.remove("hidden");
+      } else {
+        $("btnJumpToActive")?.classList.add("hidden");
+      }
+    };
     const markUserScroll = () => {
       state.userScrolledUntil = Date.now() + 7000;
-      if (state.lastActiveCueIdx >= 0) {
-        $("btnJumpToActive")?.classList.remove("hidden");
-      }
+      updateJumpButtonVisibility();
     };
     raBody?.addEventListener("wheel", markUserScroll, { passive: true });
     raBody?.addEventListener("touchstart", markUserScroll, { passive: true });
+    raBody?.addEventListener("scroll", updateJumpButtonVisibility, { passive: true });
 
     $("btnJumpToActive")?.addEventListener("click", () => {
       state.userScrolledUntil = 0;
@@ -2457,6 +2573,7 @@
 
       if (e.key === "Escape") {
         closeAllPopovers();
+        closeTopDownloadMenu();
         closeLibraryRssModal();
         closeBookmarkComposer();
         return;

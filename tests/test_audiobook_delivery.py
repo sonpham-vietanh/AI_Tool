@@ -175,6 +175,16 @@ def test_delivery_api_library_covers_rss_and_pwa(tmp_path, monkeypatch):
             assert r_listen.status_code == 200 and "listen.js" in r_listen.text
             r_listen_b = client.get("/listen/book1")
             assert r_listen_b.status_code == 200 and "listen.js" in r_listen_b.text
+
+            # 5. Direct chapter MP3 download (?download=1) sets Content-Disposition: attachment
+            r_stream = client.get("/api/audio/book1/chapter/1")
+            assert r_stream.status_code == 200
+            assert "attachment" not in (r_stream.headers.get("content-disposition") or "").lower()
+            r_dl = client.get("/api/audio/book1/chapter/1?download=1")
+            assert r_dl.status_code == 200
+            assert "audio/mpeg" in r_dl.headers["content-type"]
+            cd = r_dl.headers.get("content-disposition") or ""
+            assert "attachment" in cd.lower() and ".mp3" in cd.lower()
     finally:
         c.close()
         jobs_store.configure(str(tmp_path / "jobs_after.db"))
