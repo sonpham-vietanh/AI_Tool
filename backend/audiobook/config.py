@@ -245,7 +245,7 @@ VOICE_CATALOG: Dict[str, List[Dict[str, str]]] = {
 
 
 DEFAULT_VOICES_BY_PROVIDER: Dict[str, str] = {
-    "vieneu_local": "Ngọc Huyền",
+    "vieneu_local": "Mỹ Duyên",
     "gemini": "Sulafat",
     "vieneu": "duyen-ha-my",
     "vbee": "hn_female_ngochuyen_full_48k-fhg",

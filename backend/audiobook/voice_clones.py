@@ -29,17 +29,17 @@ MAX_REFERENCE_SECONDS = 25.0
 MIN_REFERENCE_SECONDS = 1.2
 _SAFE_VOICE_ID_RE = re.compile(r"^clone_[a-z0-9]{6,20}$")
 
-# Curated 48 kHz Vietnamese built-in voices shipped inside VieNeu-TTS v3 Turbo
+# Curated 24 kHz / 48 kHz Vietnamese built-in voices shipped inside VieNeu-TTS v3 Nano (CPU-fast)
 VIENEU_LOCAL_PRESETS: List[Dict[str, str]] = [
-    {"id": "Ngọc Huyền", "name": "Ngọc Huyền (Nữ · Bắc · Tự nhiên, chuẩn sách nói)", "lang": "vi", "gender": "female"},
-    {"id": "Trúc Ly", "name": "Trúc Ly (Nữ · Bắc · Ấm áp, kể chuyện)", "lang": "vi", "gender": "female"},
-    {"id": "Thiện Minh", "name": "Thiện Minh (Nam · Bắc · Kể chuyện trầm ấm)", "lang": "vi", "gender": "male"},
-    {"id": "Hải Đăng", "name": "Hải Đăng (Nam · Bắc · Hiện đại, rõ chữ)", "lang": "vi", "gender": "male"},
-    {"id": "Thùy Dung", "name": "Thùy Dung (Nữ · Nam · Sáng rõ, dễ nghe)", "lang": "vi", "gender": "female"},
-    {"id": "Thiền Tâm Đức", "name": "Thiền Tâm Đức (Nam · Bắc · Sâu lắng, thư thái)", "lang": "vi", "gender": "male"},
+    {"id": "Mỹ Duyên", "name": "Mỹ Duyên (Nữ · Bắc · Phong cách đọc truyện)", "lang": "vi", "gender": "female"},
+    {"id": "Trúc Ly", "name": "Trúc Ly (Nữ · Bắc · Tự nhiên, chuẩn sách nói)", "lang": "vi", "gender": "female"},
+    {"id": "Anh Khôi", "name": "Anh Khôi (Nam · Bắc · Kể chuyện trầm ấm)", "lang": "vi", "gender": "male"},
+    {"id": "Đức Trí", "name": "Đức Trí (Nam · Bắc · Đọc truyện truyền cảm)", "lang": "vi", "gender": "male"},
+    {"id": "Ái Hân", "name": "Ái Hân (Nữ · Nam · Sáng rõ, dễ nghe)", "lang": "vi", "gender": "female"},
+    {"id": "Minh Quân", "name": "Minh Quân (Nam · Bắc · Tự nhiên, rõ chữ)", "lang": "vi", "gender": "male"},
     {"id": "Mai Anh", "name": "Mai Anh (Nữ · Bắc · Tin tức, mạch lạc)", "lang": "vi", "gender": "female"},
-    {"id": "Quang Sơn", "name": "Quang Sơn (Nam · Trung · Tự nhiên)", "lang": "vi", "gender": "male"},
-    {"id": "Ngọc Trân", "name": "Ngọc Trân (Nữ · Trung · Dịu dàng)", "lang": "vi", "gender": "female"},
+    {"id": "Xuân Tiên", "name": "Xuân Tiên (Nữ · Bắc · Rõ ràng, sư phạm)", "lang": "vi", "gender": "female"},
+    {"id": "Adam", "name": "Adam (Nam · Nam · Tự nhiên)", "lang": "vi", "gender": "male"},
 ]
 
 _STORE_LOCK = threading.RLock()
@@ -396,6 +396,11 @@ class LocalVieNeuEngine:
     _last_error: str = ""
 
     @classmethod
+    def _configured_mode(cls) -> str:
+        m = (os.environ.get("BTH_VIENEU_LOCAL_MODE", "v3nano") or "v3nano").strip().lower()
+        return m if m in ("v3nano", "v3turbo") else "v3nano"
+
+    @classmethod
     def _configured_threads(cls) -> int:
         try:
             t = int(os.environ.get("BTH_VIENEU_LOCAL_THREADS", "4"))
@@ -424,6 +429,7 @@ class LocalVieNeuEngine:
             "loaded": cls._instance is not None,
             "loading": cls._loading,
             "error": cls._last_error,
+            "mode": cls._configured_mode(),
             "threads": cls._configured_threads(),
             "precision": cls._configured_precision(),
         }
@@ -451,20 +457,24 @@ class LocalVieNeuEngine:
 
                 from vieneu import Vieneu
 
+                mode = cls._configured_mode()
                 threads = cls._configured_threads()
                 precision = cls._configured_precision()
                 logger.info(
-                    "Loading local VieNeu-TTS v3 Turbo (ONNX CPU, precision=%s, threads=%d, HF_HOME=%s)...",
-                    precision,
+                    "Loading local VieNeu-TTS (%s ONNX CPU, threads=%d, HF_HOME=%s)...",
+                    mode,
                     threads,
                     os.environ.get("HF_HOME"),
                 )
-                cls._instance = Vieneu(
-                    mode="v3turbo",
-                    backend="onnx",
-                    precision=precision,
-                    threads=threads,
-                )
+                if mode == "v3nano":
+                    cls._instance = Vieneu(mode="v3nano", threads=threads)
+                else:
+                    cls._instance = Vieneu(
+                        mode="v3turbo",
+                        backend="onnx",
+                        precision=precision,
+                        threads=threads,
+                    )
                 return cls._instance
             except Exception as exc:
                 cls._last_error = str(exc)
@@ -487,6 +497,7 @@ class LocalVieNeuEngine:
 
         tts = cls._ensure_loaded(storage_dir)
         vid = (voice_id or "").strip()
+        mode = cls._configured_mode()
 
         ref_wav: Optional[Path] = None
         ref_denoise = True
@@ -499,6 +510,10 @@ class LocalVieNeuEngine:
                 )
             ref_denoise = bool((meta or {}).get("denoise", True))
 
+        extra_kw: Dict[str, Any] = {}
+        if mode == "v3nano":
+            extra_kw["steps"] = 12
+
         with cls._infer_lock:
             if ref_wav is not None:
                 wav = tts.infer(
@@ -507,19 +522,24 @@ class LocalVieNeuEngine:
                     denoise=ref_denoise,
                     use_ref_codes=True,
                     apply_watermark=False,
+                    **extra_kw,
                 )
             else:
-                # Resolve built-in VieNeu v3 Turbo preset voice (fallback Ngọc Huyền)
-                preset_name = vid or "Ngọc Huyền"
+                # Resolve built-in preset voice (fallback Mỹ Duyên / Trúc Ly / default)
+                preset_name = vid or "Mỹ Duyên"
                 if hasattr(tts, "resolve_voice_name") and not tts.resolve_voice_name(preset_name):
-                    preset_name = "Ngọc Huyền"
+                    for fb in ("Mỹ Duyên", "Trúc Ly", "Ngọc Huyền", "Minh Quân"):
+                        if tts.resolve_voice_name(fb):
+                            preset_name = fb
+                            break
                 wav = tts.infer(
                     clean,
                     voice=preset_name,
                     apply_watermark=False,
+                    **extra_kw,
                 )
 
-        sr = int(getattr(tts, "sample_rate", 48000) or 48000)
+        sr = int(getattr(tts, "sample_rate", 24000) or 24000)
         wav_bytes = _float32_to_pcm16_wav(wav, sample_rate=sr)
         if len(wav_bytes) < 128:
             raise RuntimeError("VieNeu-TTS nội bộ trả về âm thanh rỗng.")
