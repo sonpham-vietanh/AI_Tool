@@ -24,6 +24,7 @@ from . import jobs_store
 from .audiobook import (
     AudiobookConfig,
     AudioChunkCache,
+    CASTING_ROLES as TTS_CASTING_ROLES,
     MOOD_STYLE_PRESETS as TTS_MOOD_PRESETS,
     PROVIDER_INFO as TTS_PROVIDER_INFO,
     VOICE_CATALOG as TTS_VOICE_CATALOG,
@@ -34,6 +35,9 @@ from .audiobook import (
     extract_book_chapters,
     extract_opening_excerpt,
     ffmpeg_available,
+    generate_catchup_recap,
+    normalize_pronunciation_dict,
+    regenerate_chapter_segment,
     synthesize_sample,
 )
 from .llm import LLMConfig, TranslationLLMClient, default_cache
@@ -2077,6 +2081,8 @@ def _build_audiobook_config_from_llm(
             "generate_sync",
             "concurrency",
             "style_instruction",
+            "voice_casting",
+            "pronunciation_dict",
         ):
             if k in ov and ov[k] is not None:
                 data[k] = ov[k]
@@ -2298,6 +2304,27 @@ class AudiobookRequest(BaseModel):
     generate_sync: Optional[bool] = None
     concurrency: Optional[int] = None
     style_instruction: Optional[str] = None
+    voice_casting: Optional[Dict[str, str]] = None
+    pronunciation_dict: Optional[List[Dict[str, str]]] = None
+
+
+class AudiobookPrefsRequest(BaseModel):
+    voice_casting: Dict[str, str] = Field(default_factory=dict)
+    pronunciation_dict: List[Dict[str, str]] = Field(default_factory=list)
+
+
+class AudiobookRegenSegmentRequest(BaseModel):
+    segment_index: int = Field(..., ge=0)
+    new_text: Optional[str] = None
+    spoken_text: Optional[str] = None
+    voice: Optional[str] = None
+    mood: Optional[str] = None
+
+
+class AudiobookRecapRequest(BaseModel):
+    chapter_index: int = Field(default=1, ge=1)
+    position_sec: float = Field(default=0.0, ge=0.0)
+    speak: bool = Field(default=True)
 
 
 class AudiobookPreviewRequest(BaseModel):
@@ -2340,6 +2367,7 @@ async def api_audiobook_voices() -> Dict[str, Any]:
         "ok": True,
         "providers": TTS_PROVIDER_INFO,
         "voices": TTS_VOICE_CATALOG,
+        "casting_roles": TTS_CASTING_ROLES,
         "moods": {k: {"id": k, "label": v["label"]} for k, v in TTS_MOOD_PRESETS.items()},
         "provider_ready": provider_ready,
         "ffmpeg_available": ffmpeg_available(),
@@ -2461,7 +2489,17 @@ async def api_start_job_audiobook(
 
     cfg = _cfg_from_job(job)
     ov = req.model_dump(exclude_none=True) if req else {}
+    saved_prefs = job.get("audiobook_prefs") if isinstance(job.get("audiobook_prefs"), dict) else {}
+    if "voice_casting" not in ov and saved_prefs.get("voice_casting"):
+        ov["voice_casting"] = saved_prefs["voice_casting"]
+    if "pronunciation_dict" not in ov and saved_prefs.get("pronunciation_dict"):
+        ov["pronunciation_dict"] = saved_prefs["pronunciation_dict"]
     ab_cfg = _build_audiobook_config_from_llm(cfg, ov)
+    if "voice_casting" in ov or "pronunciation_dict" in ov:
+        job["audiobook_prefs"] = {
+            "voice_casting": dict(ab_cfg.voice_casting),
+            "pronunciation_dict": list(ab_cfg.pronunciation_dict),
+        }
 
     cancel_ev = asyncio.Event()
     AUDIOBOOK_CANCEL_EVENTS[job_id] = cancel_ev
@@ -2603,6 +2641,245 @@ async def api_audiobook_chapter_subtitles(job_id: str, chapter_index: int, fmt: 
     media = "text/vtt; charset=utf-8" if fmt_l == "vtt" else "application/x-subrip; charset=utf-8"
     headers = {"Content-Disposition": f'attachment; filename="chapter_{chapter_index:02d}.{fmt_l}"'}
     return Response(content=text_out, media_type=media, headers=headers)
+
+
+@app.get("/api/jobs/{job_id}/audiobook/prefs")
+async def api_get_job_audiobook_prefs(job_id: str) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình dịch này.")
+    prefs = job.get("audiobook_prefs") if isinstance(job.get("audiobook_prefs"), dict) else {}
+    return {
+        "ok": True,
+        "job_id": job_id,
+        "voice_casting": dict(prefs.get("voice_casting") or {}),
+        "pronunciation_dict": list(prefs.get("pronunciation_dict") or []),
+    }
+
+
+@app.put("/api/jobs/{job_id}/audiobook/prefs")
+async def api_update_job_audiobook_prefs(
+    job_id: str, req: AudiobookPrefsRequest
+) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình dịch này.")
+    valid_role_ids = {r["id"] for r in TTS_CASTING_ROLES}
+    cleaned_casting: Dict[str, str] = {}
+    for k, v in (req.voice_casting or {}).items():
+        rk = str(k or "").strip().upper()
+        rv = str(v or "").strip()
+        if rk in valid_role_ids and rv:
+            cleaned_casting[rk] = rv
+    cleaned_pron = normalize_pronunciation_dict(req.pronunciation_dict)
+    job["audiobook_prefs"] = {
+        "voice_casting": cleaned_casting,
+        "pronunciation_dict": cleaned_pron,
+    }
+    _persist_job(job, force=True)
+    return {
+        "ok": True,
+        "job_id": job_id,
+        "voice_casting": cleaned_casting,
+        "pronunciation_dict": cleaned_pron,
+    }
+
+
+@app.post("/api/jobs/{job_id}/audiobook/chapter/{chapter_index}/regenerate-segment")
+async def api_regenerate_audiobook_segment(
+    job_id: str, chapter_index: int, req: AudiobookRegenSegmentRequest
+) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình dịch này.")
+    existing_task = AUDIOBOOK_TASKS.get(job_id)
+    if existing_task and not existing_task.done():
+        raise HTTPException(
+            status_code=409,
+            detail="Tiến trình tạo sách nói đang chạy — hãy đợi xong hoặc dừng trước khi thu âm lại đoạn lẻ.",
+        )
+    ab = job.get("audiobook")
+    if not isinstance(ab, dict) or not (ab.get("chapters") or []):
+        raise HTTPException(
+            status_code=400,
+            detail="Chưa có chương sách nói nào để thu âm lại đoạn lẻ.",
+        )
+
+    cfg = _cfg_from_job(job)
+    prefs = job.get("audiobook_prefs") if isinstance(job.get("audiobook_prefs"), dict) else {}
+    ab_ov: Dict[str, Any] = {
+        "provider": ab.get("provider"),
+        "voice": ab.get("voice"),
+        "model": ab.get("model"),
+        "rate": ab.get("rate"),
+        "narration_mood": ab.get("narration_mood"),
+        "pacing": ab.get("pacing"),
+        "mastering": ab.get("mastering"),
+        "chapter_chime": ab.get("chapter_chime"),
+        "clean_script": ab.get("clean_script"),
+        "strip_citations": ab.get("strip_citations"),
+        "strip_english_gloss": ab.get("strip_english_gloss"),
+        "voice_casting": dict(prefs.get("voice_casting") or {}),
+        "pronunciation_dict": list(prefs.get("pronunciation_dict") or []),
+    }
+    ab_cfg = _build_audiobook_config_from_llm(cfg, {k: v for k, v in ab_ov.items() if v is not None})
+
+    slug = _sanitize_slug(job.get("title") or "book")
+    lang_tag = (job.get("target_lang_code") or ab_cfg.target_lang_code or "vi").lower()
+    base_name = f"{slug}_{lang_tag}_{job_id}"
+    cover_source = (
+        str(job["input_file_path"])
+        if job.get("input_file_path") and Path(str(job["input_file_path"])).is_file()
+        else None
+    )
+    tts_cache = AudioChunkCache(str(STORAGE_DIR / "tts_cache"))
+
+    try:
+        res = await regenerate_chapter_segment(
+            output_dir=str(OUTPUTS_DIR),
+            job_id=job_id,
+            base_name=base_name,
+            book_title=str(job.get("title") or "Audiobook"),
+            chapter_index=chapter_index,
+            segment_index=req.segment_index,
+            config=ab_cfg,
+            new_text=req.new_text,
+            spoken_text=req.spoken_text,
+            voice_override=req.voice,
+            mood_override=req.mood,
+            cache=tts_cache,
+            cover_path=cover_source,
+            fallback_openai_key=(GLOBAL_SETTINGS.api_keys[0] if GLOBAL_SETTINGS.api_keys else ""),
+            fallback_openai_base_url=str(GLOBAL_SETTINGS.base_url or ""),
+            fallback_gemini_key=(
+                GLOBAL_SETTINGS.gemini_api_keys[0] if GLOBAL_SETTINGS.gemini_api_keys else ""
+            ),
+            fallback_gemini_base_url=str(GLOBAL_SETTINGS.gemini_base_url or ""),
+        )
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except Exception as exc:
+        logger.exception("Segment regeneration failed for job %s ch %s seg %s", job_id, chapter_index, req.segment_index)
+        raise HTTPException(status_code=500, detail=f"Không thể thu âm lại đoạn này: {exc}")
+
+    ab["chapters"] = res.get("chapters") or ab.get("chapters") or []
+    ab["outputs"] = res.get("outputs") or ab.get("outputs") or {}
+    ab["output_files"] = res.get("output_files") or ab.get("output_files") or {}
+    ab["total_duration_sec"] = res.get("total_duration_sec", ab.get("total_duration_sec", 0.0))
+    ab["message"] = f"Đã thu âm lại đoạn #{req.segment_index + 1} của chương {chapter_index} và cập nhật sách nói!"
+    outputs_map = job.setdefault("outputs", {})
+    for k_src, k_dst in (
+        ("mp3", "audiobook_mp3"),
+        ("m4b", "audiobook_m4b"),
+        ("chapters_zip", "audiobook_zip"),
+    ):
+        if ab["outputs"].get(k_src):
+            outputs_map[k_dst] = ab["outputs"][k_src]
+    _append_agent_log(
+        job,
+        5,
+        "Agent 5 · Sách Nói (TTS)",
+        ab["message"],
+        req.voice or ab_cfg.effective_voice(),
+    )
+    _persist_job(job, force=True)
+    return {
+        "ok": True,
+        "chapter": res.get("chapter"),
+        "segment": res.get("segment"),
+        "audiobook": ab,
+    }
+
+
+@app.post("/api/jobs/{job_id}/audiobook/recap")
+async def api_audiobook_catchup_recap(
+    job_id: str, req: Optional[AudiobookRecapRequest] = None
+) -> Dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Không tìm thấy tiến trình dịch này.")
+    src_paths = _pick_audiobook_source_paths(job)
+    if not src_paths:
+        raise HTTPException(status_code=400, detail="Chưa có file bản dịch để tạo tóm tắt 30 giây.")
+
+    body = req or AudiobookRecapRequest()
+    ab = job.get("audiobook") if isinstance(job.get("audiobook"), dict) else {}
+    chapters: List[Any] = []
+    for p in src_paths:
+        try:
+            chapters = await asyncio.to_thread(
+                extract_book_chapters,
+                str(p),
+                clean_script=bool(ab.get("clean_script", True)),
+                strip_citations=bool(ab.get("strip_citations", False)),
+            )
+            if chapters:
+                break
+        except Exception:
+            continue
+    if not chapters:
+        raise HTTPException(status_code=400, detail="Không trích xuất được nội dung chương để tóm tắt.")
+
+    sync_manifest: Optional[Dict[str, Any]] = None
+    try:
+        sync_file = _resolve_chapter_sync_file(job_id, body.chapter_index)
+        sync_manifest = json.loads(sync_file.read_text(encoding="utf-8"))
+    except Exception:
+        sync_manifest = None
+
+    cfg = _cfg_from_job(job)
+    llm_client: Optional[TranslationLLMClient] = None
+    try:
+        cand = TranslationLLMClient(config=cfg, cache=default_cache)
+        if cand._effective_provider() != "google_free":
+            llm_client = cand
+    except Exception:
+        llm_client = None
+
+    ab_cfg = _build_audiobook_config_from_llm(
+        cfg,
+        {
+            k: ab.get(k)
+            for k in ("provider", "voice", "model", "rate", "narration_mood", "pacing")
+            if ab.get(k) is not None
+        },
+    )
+    tts_cache = AudioChunkCache(str(STORAGE_DIR / "tts_cache"))
+    res = await generate_catchup_recap(
+        llm_client=llm_client,
+        book_title=str(job.get("title") or "Sách nói"),
+        chapters=chapters,
+        chapter_index=body.chapter_index,
+        position_sec=body.position_sec,
+        sync_manifest=sync_manifest,
+        tts_config=ab_cfg if body.speak else None,
+        tts_cache=tts_cache,
+        speak=body.speak,
+        fallback_openai_key=(GLOBAL_SETTINGS.api_keys[0] if GLOBAL_SETTINGS.api_keys else ""),
+        fallback_openai_base_url=str(GLOBAL_SETTINGS.base_url or ""),
+        fallback_gemini_key=(
+            GLOBAL_SETTINGS.gemini_api_keys[0] if GLOBAL_SETTINGS.gemini_api_keys else ""
+        ),
+        fallback_gemini_base_url=str(GLOBAL_SETTINGS.gemini_base_url or ""),
+    )
+
+    audio_bytes = res.get("audio_bytes")
+    audio_ext = res.get("audio_ext") or "mp3"
+    audio_b64 = base64.b64encode(audio_bytes).decode("ascii") if audio_bytes else None
+    audio_mime = ("audio/wav" if audio_ext == "wav" else "audio/mpeg") if audio_b64 else None
+    return {
+        "ok": True,
+        "recap_text": res.get("recap_text", ""),
+        "chapter_index": res.get("chapter_index", body.chapter_index),
+        "chapter_title": res.get("chapter_title", ""),
+        "position_sec": res.get("position_sec", body.position_sec),
+        "used_llm": bool(res.get("used_llm")),
+        "audio_base64": audio_b64,
+        "audio_mime": audio_mime,
+        "audio_error": res.get("audio_error"),
+    }
 
 
 @app.get("/api/cache/stats")

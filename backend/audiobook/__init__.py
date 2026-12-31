@@ -1,5 +1,6 @@
-from .builder import build_audiobook, ffmpeg_available
+from .builder import build_audiobook, ffmpeg_available, regenerate_chapter_segment
 from .config import (
+    CASTING_ROLES,
     DEFAULT_VOICES_BY_PROVIDER,
     PROVIDER_INFO,
     SUPPORTED_TTS_PROVIDERS,
@@ -10,9 +11,12 @@ from .config import (
 from .narration_director import (
     MOOD_STYLE_PRESETS,
     NarrationSegment,
+    apply_pronunciation_dict,
     build_chapter_narration_segments,
+    normalize_pronunciation_dict,
     normalize_vietnamese_for_speech,
 )
+from .recap import extract_recap_excerpt, generate_catchup_recap
 from .script_extractor import (
     ChapterScript,
     build_chapter_outline,
@@ -32,6 +36,7 @@ from .tts_engines import (
 
 __all__ = [
     "AudiobookConfig",
+    "CASTING_ROLES",
     "SUPPORTED_TTS_PROVIDERS",
     "VOICE_CATALOG",
     "PROVIDER_INFO",
@@ -40,8 +45,12 @@ __all__ = [
     "resolve_default_voice",
     "ChapterScript",
     "NarrationSegment",
+    "normalize_pronunciation_dict",
+    "apply_pronunciation_dict",
     "build_chapter_narration_segments",
     "normalize_vietnamese_for_speech",
+    "extract_recap_excerpt",
+    "generate_catchup_recap",
     "extract_book_chapters",
     "extract_book_cover",
     "extract_opening_excerpt",
@@ -55,5 +64,6 @@ __all__ = [
     "cues_to_srt",
     "cues_to_vtt",
     "build_audiobook",
+    "regenerate_chapter_segment",
     "ffmpeg_available",
 ]

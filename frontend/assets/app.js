@@ -168,7 +168,17 @@
     tts_clean_script: true,
     tts_strip_citations: false,
   };
-  let ttsCatalog = { providers: {}, voices: {}, provider_ready: {}, ffmpeg_available: false };
+  let ttsCatalog = { providers: {}, voices: {}, provider_ready: {}, casting_roles: [], ffmpeg_available: false };
+  const AB_CAST_ROLES = [
+    { id: "CHAPTER_TITLE", label: "Tiêu đề chương" },
+    { id: "SUBHEADING", label: "Đề mục phụ" },
+    { id: "QUOTE", label: "Trích dẫn" },
+    { id: "DIALOGUE", label: "Hội thoại" },
+    { id: "KEY_TAKEAWAY", label: "Điểm nhấn / Kết luận" },
+  ];
+  let abVoiceCasting = {};
+  let abPronDict = [];
+  let abPrefsLoadedForJobId = null;
   let discoveredGatewayModels = new Set();
   let settingsLocked = false;
   let abPlayingJobId = null;
@@ -684,6 +694,7 @@
     if (el("abProviderSelect") && !el("abProviderSelect").dataset.userTouched) {
       el("abProviderSelect").value = ttsProv;
       populateTtsVoiceSelect(el("abVoiceSelect"), ttsProv, appSettings.tts_voice);
+      populateCastingSelects(ttsProv, abVoiceCasting);
     }
     if (el("abRateRange") && !el("abRateRange").dataset.userTouched) {
       el("abRateRange").value = appSettings.tts_rate || 0.95;
@@ -1297,6 +1308,12 @@
       abPlayingJobId = null;
       abPlayingChapterIdx = 0;
       abRenderedSig = "";
+      abPrefsLoadedForJobId = null;
+      abVoiceCasting = {};
+      abPronDict = [];
+      if (window.BTHAudiobookPlayer && window.BTHAudiobookPlayer.onJobSwitched) {
+        window.BTHAudiobookPlayer.onJobSwitched();
+      }
     }
     renderJobsSidebar();
     const job = jobsList.find((j) => j.id === jobId);
@@ -1597,17 +1614,20 @@
     return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
   }
 
+  function getTtsVoicesForProvider(provider) {
+    const list = (ttsCatalog.voices && ttsCatalog.voices[provider]) || [];
+    if (list.length) return list;
+    return provider === "google_tts"
+      ? [{ id: "vi", name: "Tiếng Việt (Nữ · Chuẩn rõ ràng, ổn định 100%)" }]
+      : [
+          { id: "vi-VN-HoaiMyNeural", name: "Hoài My (Nữ · Tiếng Việt)" },
+          { id: "vi-VN-NamMinhNeural", name: "Nam Minh (Nam · Tiếng Việt)" },
+        ];
+  }
+
   function populateTtsVoiceSelect(selectEl, provider, desiredVoice) {
     if (!selectEl) return;
-    const list = (ttsCatalog.voices && ttsCatalog.voices[provider]) || [];
-    const fallbackList =
-      provider === "google_tts"
-        ? [{ id: "vi", name: "Tiếng Việt (Nữ · Chuẩn rõ ràng, ổn định 100%)" }]
-        : [
-            { id: "vi-VN-HoaiMyNeural", name: "Hoài My (Nữ · Tiếng Việt)" },
-            { id: "vi-VN-NamMinhNeural", name: "Nam Minh (Nam · Tiếng Việt)" },
-          ];
-    const items = list.length ? list : fallbackList;
+    const items = getTtsVoicesForProvider(provider);
     selectEl.innerHTML = items
       .map((v) => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.name)}</option>`)
       .join("");
@@ -1616,6 +1636,185 @@
       selectEl.value = desiredVoice;
     } else if (items.length) {
       selectEl.value = items[0].id;
+    }
+  }
+
+  function populateCastingSelects(provider, castingOverride = null) {
+    const items = getTtsVoicesForProvider(provider);
+    const ids = new Set(items.map((v) => v.id));
+    const catalogLoaded = Object.keys(ttsCatalog.voices || {}).length > 0;
+    const roleLabelMap = new Map(
+      (ttsCatalog.casting_roles || []).map((r) => [r.id, r.label])
+    );
+
+    AB_CAST_ROLES.forEach((role) => {
+      const lblEl = document.querySelector(`[data-cast-label="${role.id}"]`);
+      if (lblEl && roleLabelMap.has(role.id)) {
+        lblEl.textContent = roleLabelMap.get(role.id);
+      }
+      const sel = el(`abCast_${role.id}`);
+      if (!sel) return;
+      const desired =
+        castingOverride !== null && castingOverride !== undefined
+          ? castingOverride[role.id] || ""
+          : sel.value || abVoiceCasting[role.id] || "";
+      sel.innerHTML =
+        `<option value="">— Dùng giọng chính —</option>` +
+        items
+          .map((v) => `<option value="${escapeHtml(v.id)}">${escapeHtml(v.name)}</option>`)
+          .join("");
+      sel.value = desired && ids.has(desired) ? desired : "";
+    });
+    if (catalogLoaded) {
+      abVoiceCasting = collectVoiceCasting();
+    }
+    updatePhase2Badge();
+  }
+
+  function collectVoiceCasting() {
+    const out = {};
+    AB_CAST_ROLES.forEach((role) => {
+      const val = (el(`abCast_${role.id}`)?.value || "").trim();
+      if (val) out[role.id] = val;
+    });
+    return out;
+  }
+
+  function updatePhase2Badge() {
+    const badge = el("abPhase2Badge");
+    if (!badge) return;
+    const castCount = Object.keys(collectVoiceCasting()).length;
+    const pronCount = Array.isArray(abPronDict) ? abPronDict.length : 0;
+    const total = castCount + pronCount;
+    badge.textContent = String(total);
+    badge.classList.toggle("has-items", total > 0);
+  }
+
+  function renderPronDictList() {
+    const box = el("abPronList");
+    if (!box) return;
+    if (!abPronDict.length) {
+      box.innerHTML = `<div class="ab-pron-empty text-xs text-muted">Chưa có quy tắc phát âm nào.</div>`;
+      updatePhase2Badge();
+      return;
+    }
+    box.innerHTML = abPronDict
+      .map(
+        (item, idx) => `
+          <div class="ab-pron-item">
+            <div class="ab-pron-pair">
+              <code class="ab-pron-term">${escapeHtml(item.term)}</code>
+              <span class="ab-pron-arrow">→</span>
+              <span class="ab-pron-spoken">${escapeHtml(item.spoken)}</span>
+            </div>
+            <button type="button" class="btn-icon-ghost ab-pron-del" data-pron-idx="${idx}" title="Xóa quy tắc phát âm">✕</button>
+          </div>
+        `
+      )
+      .join("");
+
+    box.querySelectorAll(".ab-pron-del").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.getAttribute("data-pron-idx"));
+        abPronDict = abPronDict.filter((_, i) => i !== idx);
+        renderPronDictList();
+        if (el("abPrefsStatus")) el("abPrefsStatus").textContent = "Chưa lưu thay đổi";
+      });
+    });
+    updatePhase2Badge();
+  }
+
+  function addPronDictTerm() {
+    const termInput = el("abPronTermInput");
+    const spokenInput = el("abPronSpokenInput");
+    const term = (termInput?.value || "").trim();
+    const spoken = (spokenInput?.value || "").trim();
+    if (!term || !spoken) {
+      showToast("Vui lòng nhập đủ Từ gốc và Cách đọc.", "warning");
+      return;
+    }
+    const existingIdx = abPronDict.findIndex(
+      (x) => String(x.term || "").toLowerCase() === term.toLowerCase()
+    );
+    if (existingIdx >= 0) {
+      abPronDict[existingIdx] = { term, spoken };
+    } else {
+      abPronDict.push({ term, spoken });
+    }
+    if (termInput) termInput.value = "";
+    if (spokenInput) spokenInput.value = "";
+    termInput?.focus();
+    renderPronDictList();
+    if (el("abPrefsStatus")) el("abPrefsStatus").textContent = "Chưa lưu thay đổi";
+  }
+
+  async function loadAudiobookPrefsForJob(jobId) {
+    if (!jobId) return;
+    abPrefsLoadedForJobId = jobId;
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(jobId)}/audiobook/prefs`);
+      if (!res.ok) return;
+      const data = await res.json();
+      if (jobId !== activeJobId) return; // guard stale response
+      if (data && data.ok) {
+        abVoiceCasting = data.voice_casting && typeof data.voice_casting === "object" ? data.voice_casting : {};
+        abPronDict = Array.isArray(data.pronunciation_dict)
+          ? data.pronunciation_dict
+              .filter((r) => r && r.term && r.spoken)
+              .map((r) => ({ term: String(r.term), spoken: String(r.spoken) }))
+          : [];
+        const prov = el("abProviderSelect")?.value || appSettings.tts_provider || "edge";
+        populateCastingSelects(prov, abVoiceCasting);
+        renderPronDictList();
+        if (el("abPrefsStatus")) {
+          const count = Object.keys(abVoiceCasting).length + abPronDict.length;
+          el("abPrefsStatus").textContent =
+            count > 0 ? `Đã tải ${count} cấu hình của sách này` : "Tự động áp dụng khi thu âm chương mới";
+        }
+      }
+    } catch (err) {
+      console.debug("Could not load audiobook prefs:", err);
+    }
+  }
+
+  async function saveAudiobookPrefsForJob() {
+    if (!activeJobId) {
+      showToast("Chưa chọn dự án sách nào.", "warning");
+      return;
+    }
+    const btn = el("btnAbSavePrefs");
+    const origText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang lưu...";
+    }
+    const voiceCasting = collectVoiceCasting();
+    const pronDict = abPronDict.map((r) => ({ term: r.term, spoken: r.spoken }));
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(activeJobId)}/audiobook/prefs`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          voice_casting: voiceCasting,
+          pronunciation_dict: pronDict,
+        }),
+      });
+      const data = await readJsonSafe(res);
+      if (!res.ok || !data.ok) {
+        throw new Error(detailText(data) || "Không thể lưu cấu hình Đa giọng & Phát âm.");
+      }
+      abVoiceCasting = data.voice_casting || voiceCasting;
+      abPronDict = Array.isArray(data.pronunciation_dict) ? data.pronunciation_dict : pronDict;
+      renderPronDictList();
+      if (el("abPrefsStatus")) el("abPrefsStatus").textContent = "✅ Đã lưu cho sách này";
+      showToast("💾 Đã lưu Đa giọng đọc & Từ điển phát âm!", "success");
+    } catch (err) {
+      showToast(err.message || "Lỗi khi lưu cấu hình sách nói", "error");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText || "💾 Lưu Đa giọng & Phát âm";
+      }
     }
   }
 
@@ -1629,6 +1828,7 @@
             providers: data.providers || {},
             voices: data.voices || {},
             provider_ready: data.provider_ready || {},
+            casting_roles: Array.isArray(data.casting_roles) ? data.casting_roles : [],
             ffmpeg_available: !!data.ffmpeg_available,
           };
         }
@@ -1637,9 +1837,11 @@
       console.warn("Could not load TTS voice catalog:", err);
     }
     const prov = appSettings.tts_provider || "edge";
+    const studioProv = el("abProviderSelect")?.value || prov;
     populateTtsVoiceSelect(el("settingTtsVoiceSelect"), prov, appSettings.tts_voice);
-    populateTtsVoiceSelect(el("abVoiceSelect"), el("abProviderSelect")?.value || prov, appSettings.tts_voice);
-    updateAbProviderDesc(el("abProviderSelect")?.value || prov);
+    populateTtsVoiceSelect(el("abVoiceSelect"), studioProv, appSettings.tts_voice);
+    populateCastingSelects(studioProv, abVoiceCasting);
+    updateAbProviderDesc(studioProv);
   }
 
   function updateAbProviderDesc(provider) {
@@ -1749,6 +1951,9 @@
   }
 
   function renderAudiobookStudio(job) {
+    if (job && job.id && abPrefsLoadedForJobId !== job.id) {
+      loadAudiobookPrefsForJob(job.id);
+    }
     const ab = job && job.audiobook;
     const abStatus = (ab && ab.status) || "";
     const abRunning = ["queued", "extracting", "synthesizing", "packaging"].includes(abStatus);
@@ -1937,8 +2142,7 @@
     }
   }
 
-  async function startAudiobookForActiveJob(extraOpts = {}) {
-    if (!activeJobId) return;
+  function collectAudiobookConfig(extraOpts = {}) {
     const provider = el("abProviderSelect")?.value || appSettings.tts_provider || "edge";
     const voice = el("abVoiceSelect")?.value || appSettings.tts_voice || "vi-VN-HoaiMyNeural";
     const rate = Number(el("abRateRange")?.value || appSettings.tts_rate || 0.95);
@@ -1949,6 +2153,37 @@
     const cleanScript = el("abCleanScriptCheckbox") ? !!el("abCleanScriptCheckbox").checked : true;
     const stripCitations = !!el("abStripCitationsCheckbox")?.checked;
     const stripEnglishGloss = !!el("abStripEnGlossCheckbox")?.checked;
+    const voiceCasting = collectVoiceCasting();
+    const pronDict = abPronDict
+      .filter((r) => r && r.term && r.spoken)
+      .map((r) => ({ term: r.term, spoken: r.spoken }));
+
+    const cfg = {
+      provider,
+      voice,
+      rate,
+      narration_mood: narrationMood,
+      pacing,
+      mastering,
+      chapter_chime: chapterChime,
+      clean_script: cleanScript,
+      strip_citations: stripCitations,
+      strip_english_gloss: stripEnglishGloss,
+      resume: extraOpts.resume !== false,
+      ...(extraOpts.chapter_indices ? { chapter_indices: extraOpts.chapter_indices } : {}),
+    };
+    if (Object.keys(voiceCasting).length > 0) {
+      cfg.voice_casting = voiceCasting;
+    }
+    if (pronDict.length > 0) {
+      cfg.pronunciation_dict = pronDict;
+    }
+    return cfg;
+  }
+
+  async function startAudiobookForActiveJob(extraOpts = {}) {
+    if (!activeJobId) return;
+    const cfg = collectAudiobookConfig(extraOpts);
 
     const btn = el("btnAbStart");
     if (btn) {
@@ -1962,20 +2197,7 @@
       const res = await fetch(`/api/jobs/${encodeURIComponent(activeJobId)}/audiobook`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          provider,
-          voice,
-          rate,
-          narration_mood: narrationMood,
-          pacing,
-          mastering,
-          chapter_chime: chapterChime,
-          clean_script: cleanScript,
-          strip_citations: stripCitations,
-          strip_english_gloss: stripEnglishGloss,
-          resume: extraOpts.resume !== false,
-          ...(extraOpts.chapter_indices ? { chapter_indices: extraOpts.chapter_indices } : {}),
-        }),
+        body: JSON.stringify(cfg),
       });
       const data = await readJsonSafe(res);
       if (!res.ok || !data.ok) {
@@ -1983,7 +2205,7 @@
       }
       abRenderedSig = "";
       const scopeLabel = extraOpts.chapter_indices ? `Chương ${extraOpts.chapter_indices.join(", ")}` : "toàn bộ sách";
-      showToast(`Đã khởi chạy thu âm ${scopeLabel} (${provider} · ${voice})!`, "success");
+      showToast(`Đã khởi chạy thu âm ${scopeLabel} (${cfg.provider} · ${cfg.voice})!`, "success");
       await fetchJobsList();
     } catch (err) {
       showToast(err.message || "Lỗi khi tạo sách nói", "error");
@@ -2475,6 +2697,12 @@
       jobsList = jobsList.filter((j) => j.id !== activeJobId);
       activeJobId = null;
       renderedPreviewCount = 0;
+      abPrefsLoadedForJobId = null;
+      abVoiceCasting = {};
+      abPronDict = [];
+      if (window.BTHAudiobookPlayer && window.BTHAudiobookPlayer.onJobSwitched) {
+        window.BTHAudiobookPlayer.onJobSwitched();
+      }
       renderActiveJobStudio(null);
       await fetchJobsList();
       if (!activeJobId) renderJobsSidebar();
@@ -2856,6 +3084,37 @@
         onPlayChapter: (job, chIdx, autoPlay, seekSec) => {
           playAudiobookChapter(job, chIdx, autoPlay, seekSec);
         },
+        getCurrentVoices: () => {
+          const prov = el("abProviderSelect")?.value || appSettings.tts_provider || "edge";
+          return getTtsVoicesForProvider(prov);
+        },
+        onJobAudiobookUpdated: (jobId, updatedAb, updatedCh) => {
+          const targetJob = jobsList.find((j) => j.id === jobId);
+          if (!targetJob) return;
+          if (updatedAb) {
+            targetJob.audiobook = updatedAb;
+          } else if (updatedCh && targetJob.audiobook && Array.isArray(targetJob.audiobook.chapters)) {
+            const pos = targetJob.audiobook.chapters.findIndex(
+              (c) => Number(c.index) === Number(updatedCh.index)
+            );
+            if (pos >= 0) targetJob.audiobook.chapters[pos] = updatedCh;
+          }
+          if (targetJob.id === activeJobId && targetJob.audiobook) {
+            if (el("abTotalDurationBadge")) {
+              el("abTotalDurationBadge").textContent = `Tổng: ${formatClock(
+                targetJob.audiobook.total_duration_sec || 0
+              )}`;
+            }
+            if (updatedCh) {
+              const rowDur = document.querySelector(
+                `#abChapterList .ab-chapter-item[data-ch-idx="${updatedCh.index}"] .ab-chapter-dur`
+              );
+              if (rowDur && updatedCh.duration_sec !== undefined) {
+                rowDur.textContent = formatClock(updatedCh.duration_sec);
+              }
+            }
+          }
+        },
       });
     }
 
@@ -2864,8 +3123,35 @@
       e.target.dataset.userTouched = "1";
       const prov = e.target.value;
       populateTtsVoiceSelect(el("abVoiceSelect"), prov, "");
+      populateCastingSelects(prov, collectVoiceCasting());
       updateAbProviderDesc(prov);
     });
+
+    // Phase 2: Collapsible Multi-Voice Casting & Pronunciation Dictionary events
+    el("btnAbTogglePhase2")?.addEventListener("click", (e) => {
+      const panel = el("abPhase2Panel");
+      if (!panel) return;
+      const nowOpen = panel.classList.toggle("hidden") === false;
+      e.currentTarget.setAttribute("aria-expanded", nowOpen ? "true" : "false");
+      e.currentTarget.classList.toggle("active-tool", nowOpen);
+    });
+    AB_CAST_ROLES.forEach((role) => {
+      el(`abCast_${role.id}`)?.addEventListener("change", () => {
+        abVoiceCasting = collectVoiceCasting();
+        updatePhase2Badge();
+        if (el("abPrefsStatus")) el("abPrefsStatus").textContent = "Chưa lưu thay đổi";
+      });
+    });
+    el("btnAbAddPronTerm")?.addEventListener("click", addPronDictTerm);
+    [el("abPronTermInput"), el("abPronSpokenInput")].forEach((inp) => {
+      inp?.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          addPronDictTerm();
+        }
+      });
+    });
+    el("btnAbSavePrefs")?.addEventListener("click", saveAudiobookPrefsForJob);
     el("abRateRange")?.addEventListener("input", (e) => {
       e.target.dataset.userTouched = "1";
       if (el("abRateVal")) {

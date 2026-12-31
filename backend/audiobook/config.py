@@ -2,9 +2,21 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, field_validator
+
+
+CASTING_ROLES: List[Dict[str, str]] = [
+    {"id": "CHAPTER_TITLE", "label": "Tiêu đề chương"},
+    {"id": "SUBHEADING", "label": "Đề mục phụ"},
+    {"id": "QUOTE", "label": "Trích dẫn"},
+    {"id": "DIALOGUE", "label": "Hội thoại nhân vật"},
+    {"id": "KEY_TAKEAWAY", "label": "Ý chính / Ghi chú"},
+]
+
+_VALID_CASTING_ROLE_IDS = {role["id"] for role in CASTING_ROLES}
 
 
 SUPPORTED_TTS_PROVIDERS = (
@@ -292,6 +304,43 @@ class AudiobookConfig(BaseModel):
     generate_sync: bool = Field(default=True)
     concurrency: int = Field(default=4, ge=1, le=8)
     style_instruction: str = Field(default="")
+    voice_casting: Dict[str, str] = Field(default_factory=dict)
+    pronunciation_dict: List[Dict[str, str]] = Field(default_factory=list)
+
+    @field_validator("voice_casting", mode="before")
+    @classmethod
+    def _norm_voice_casting(cls, v: Any) -> Dict[str, str]:
+        if not isinstance(v, dict):
+            return {}
+        out: Dict[str, str] = {}
+        for raw_k, raw_val in v.items():
+            k = str(raw_k or "").strip().upper()
+            val = str(raw_val or "").strip()
+            if k in _VALID_CASTING_ROLE_IDS and val:
+                out[k] = val
+        return out
+
+    @field_validator("pronunciation_dict", mode="before")
+    @classmethod
+    def _norm_pronunciation_dict(cls, v: Any) -> List[Dict[str, str]]:
+        if not isinstance(v, list):
+            return []
+        seen: Dict[str, int] = {}
+        out: List[Dict[str, str]] = []
+        for item in v:
+            if not isinstance(item, dict):
+                continue
+            term = str(item.get("term") if item.get("term") is not None else item.get("src") or "").strip()
+            spoken = str(item.get("spoken") if item.get("spoken") is not None else item.get("dst") or "").strip()
+            if not term or not spoken:
+                continue
+            entry = {"term": term, "spoken": spoken}
+            if term in seen:
+                out[seen[term]] = entry
+            else:
+                seen[term] = len(out)
+                out.append(entry)
+        return out
 
     @field_validator("provider", mode="before")
     @classmethod
@@ -331,6 +380,13 @@ class AudiobookConfig(BaseModel):
     def effective_voice(self) -> str:
         return resolve_effective_voice(self.provider, self.voice, self.target_lang_code)
 
+    def voice_for_role(self, kind: str) -> str:
+        k = (kind or "").strip().upper()
+        cast_voice = (self.voice_casting.get(k) or "").strip()
+        if cast_voice:
+            return resolve_effective_voice(self.provider, cast_voice, self.target_lang_code)
+        return self.effective_voice()
+
     def effective_model(self) -> str:
         m = (self.model or "").strip()
         if m:
@@ -339,22 +395,40 @@ class AudiobookConfig(BaseModel):
 
     def audio_fingerprint(self) -> str:
         """Stable config fingerprint for chapter-level resume cache validation."""
-        raw = "|".join(
-            [
-                "v2",
-                self.provider,
-                self.effective_model(),
-                self.effective_voice(),
-                f"{self.rate:.2f}",
-                self.pitch,
-                self.narration_mood,
-                self.pacing,
-                self.mastering,
-                str(bool(self.chapter_chime)),
-                str(bool(self.clean_script)),
-                str(bool(self.strip_citations)),
-                str(bool(self.strip_english_gloss)),
-                str(bool(self.announce_chapters)),
-            ]
-        )
+        parts = [
+            "v2",
+            self.provider,
+            self.effective_model(),
+            self.effective_voice(),
+            f"{self.rate:.2f}",
+            self.pitch,
+            self.narration_mood,
+            self.pacing,
+            self.mastering,
+            str(bool(self.chapter_chime)),
+            str(bool(self.clean_script)),
+            str(bool(self.strip_citations)),
+            str(bool(self.strip_english_gloss)),
+            str(bool(self.announce_chapters)),
+        ]
+        if self.voice_casting or self.pronunciation_dict:
+            if self.voice_casting:
+                parts.append(
+                    "cast="
+                    + json.dumps(
+                        sorted(self.voice_casting.items()),
+                        ensure_ascii=False,
+                        separators=(",", ":"),
+                    )
+                )
+            if self.pronunciation_dict:
+                norm_pd = sorted(
+                    ((e.get("term", ""), e.get("spoken", "")) for e in self.pronunciation_dict),
+                    key=lambda x: (x[0], x[1]),
+                )
+                parts.append(
+                    "pron="
+                    + json.dumps(norm_pd, ensure_ascii=False, separators=(",", ":"))
+                )
+        raw = "|".join(parts)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]

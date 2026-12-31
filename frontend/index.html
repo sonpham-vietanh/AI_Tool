@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/style.css?v=20261229f" />
+  <link rel="stylesheet" href="assets/style.css?v=20261231a" />
 </head>
 <body class="serif-preview">
 
@@ -877,6 +877,74 @@
                       <input type="checkbox" id="abStripEnGlossCheckbox" />
                       <span>Bỏ ngoặc tiếng Anh lặp nghĩa</span>
                     </label>
+                    <button type="button" id="btnAbTogglePhase2" class="btn btn-ghost-sm ab-phase2-toggle-btn" aria-expanded="false" aria-controls="abPhase2Panel" title="Phân vai nhiều giọng đọc (Casting) và cấu hình từ điển phát âm riêng cho cuốn sách này">
+                      🎭 Đa giọng &amp; Phát âm <span id="abPhase2Badge" class="badge-pill ab-phase2-badge">0</span>
+                    </button>
+                  </div>
+
+                  <!-- Phase 2: Collapsible Multi-Voice Casting & Pronunciation Dictionary -->
+                  <div id="abPhase2Panel" class="ab-phase2-panel hidden">
+                    <div class="ab-phase2-grid">
+                      <div class="ab-casting-section">
+                        <div class="ab-phase2-sec-head">
+                          <strong>🎭 Đa giọng đọc (Multi-Voice Casting)</strong>
+                          <span class="text-muted text-xs">Bỏ trống để dùng giọng chính</span>
+                        </div>
+                        <div class="ab-casting-grid">
+                          <div class="ab-cast-row">
+                            <label for="abCast_CHAPTER_TITLE" data-cast-label="CHAPTER_TITLE">Tiêu đề chương</label>
+                            <select id="abCast_CHAPTER_TITLE" class="input-select-sm ab-cast-select" data-cast-role="CHAPTER_TITLE">
+                              <option value="">— Dùng giọng chính —</option>
+                            </select>
+                          </div>
+                          <div class="ab-cast-row">
+                            <label for="abCast_SUBHEADING" data-cast-label="SUBHEADING">Đề mục phụ</label>
+                            <select id="abCast_SUBHEADING" class="input-select-sm ab-cast-select" data-cast-role="SUBHEADING">
+                              <option value="">— Dùng giọng chính —</option>
+                            </select>
+                          </div>
+                          <div class="ab-cast-row">
+                            <label for="abCast_QUOTE" data-cast-label="QUOTE">Trích dẫn</label>
+                            <select id="abCast_QUOTE" class="input-select-sm ab-cast-select" data-cast-role="QUOTE">
+                              <option value="">— Dùng giọng chính —</option>
+                            </select>
+                          </div>
+                          <div class="ab-cast-row">
+                            <label for="abCast_DIALOGUE" data-cast-label="DIALOGUE">Hội thoại</label>
+                            <select id="abCast_DIALOGUE" class="input-select-sm ab-cast-select" data-cast-role="DIALOGUE">
+                              <option value="">— Dùng giọng chính —</option>
+                            </select>
+                          </div>
+                          <div class="ab-cast-row">
+                            <label for="abCast_KEY_TAKEAWAY" data-cast-label="KEY_TAKEAWAY">Điểm nhấn / Kết luận</label>
+                            <select id="abCast_KEY_TAKEAWAY" class="input-select-sm ab-cast-select" data-cast-role="KEY_TAKEAWAY">
+                              <option value="">— Dùng giọng chính —</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div class="ab-pron-section">
+                        <div class="ab-phase2-sec-head">
+                          <strong>🗣️ Từ điển phát âm (Pronunciation)</strong>
+                          <span class="text-muted text-xs">Sửa cách đọc tên riêng, viết tắt, thuật ngữ</span>
+                        </div>
+                        <div class="ab-pron-add-row">
+                          <input type="text" id="abPronTermInput" class="input-text-sm" placeholder="Từ gốc (VD: TPOT)" autocomplete="off" />
+                          <span class="ab-pron-arrow">→</span>
+                          <input type="text" id="abPronSpokenInput" class="input-text-sm" placeholder="Cách đọc (VD: Ti Pi Ô Ti)" autocomplete="off" />
+                          <button type="button" id="btnAbAddPronTerm" class="btn btn-secondary btn-sm">+ Thêm</button>
+                        </div>
+                        <div id="abPronList" class="ab-pron-list">
+                          <div class="ab-pron-empty text-xs text-muted">Chưa có quy tắc phát âm nào.</div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="ab-phase2-footer">
+                      <span id="abPrefsStatus" class="text-xs text-muted">Tự động áp dụng khi thu âm chương mới</span>
+                      <button type="button" id="btnAbSavePrefs" class="btn btn-primary btn-sm">💾 Lưu Đa giọng &amp; Phát âm</button>
+                    </div>
                   </div>
 
                   <div id="abPreviewPlayerRow" class="ab-preview-row hidden">
@@ -962,6 +1030,9 @@
                       </div>
 
                       <div class="ab-comfort-actions">
+                        <button type="button" id="btnAbCatchupRecap" class="btn btn-ghost-sm" title="AI tóm tắt nhanh 30 giây nội dung bạn đã nghe tới vị trí hiện tại">
+                          🧠 Tóm tắt 30s
+                        </button>
                         <button type="button" id="btnAbAddBookmark" class="btn btn-ghost-sm" title="Đánh dấu vị trí &amp; câu đang nghe (phím B)">
                           🔖 Bookmark (<span id="abBookmarkCount">0</span>)
                         </button>
@@ -986,6 +1057,28 @@
                       <span class="text-muted text-xs">Bấm chương để nghe · tự nhớ vị trí &amp; chuyển chương</span>
                     </div>
                     <div id="abChapterList" class="ab-chapter-list"></div>
+                  </div>
+                </div>
+
+                <!-- Banner Tóm tắt nhanh 30s (AI Catch-Up Recap) -->
+                <div id="abRecapBanner" class="ab-recap-banner hidden" role="region" aria-label="Tóm tắt 30 giây — Nghe tới đâu rồi?">
+                  <div class="ab-recap-header">
+                    <div class="ab-recap-title">
+                      <strong>🧠 Tóm tắt 30s — Nghe tới đâu rồi?</strong>
+                      <span id="abRecapMeta" class="text-muted text-xs"></span>
+                    </div>
+                    <button type="button" id="btnAbCloseRecap" class="btn-icon-ghost" title="Đóng tóm tắt">✕</button>
+                  </div>
+                  <div id="abRecapPromptRow" class="ab-recap-prompt hidden">
+                    <span id="abRecapPromptText" class="text-xs text-muted">Lâu rồi bạn mới quay lại cuốn sách này.</span>
+                    <button type="button" id="btnAbRecapFromPrompt" class="btn btn-primary btn-sm">🧠 Nghe tóm tắt 30s từ lần trước?</button>
+                  </div>
+                  <div id="abRecapBody" class="ab-recap-body hidden">
+                    <p id="abRecapText" class="ab-recap-text"></p>
+                    <div id="abRecapAudioRow" class="ab-recap-audio-row hidden">
+                      <audio id="abRecapAudio" class="ab-recap-audio" controls></audio>
+                    </div>
+                    <p id="abRecapAudioWarn" class="text-xs text-muted hidden"></p>
                   </div>
                 </div>
 
@@ -1267,7 +1360,7 @@
   <!-- TOAST CONTAINER -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
-  <script src="assets/audiobook_player.js?v=20261229f"></script>
-  <script src="assets/app.js?v=20261229f"></script>
+  <script src="assets/audiobook_player.js?v=20261231a"></script>
+  <script src="assets/app.js?v=20261231a"></script>
 </body>
 </html>

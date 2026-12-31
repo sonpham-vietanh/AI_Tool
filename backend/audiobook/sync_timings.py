@@ -97,15 +97,16 @@ def build_chapter_sync_manifest(
     segments_timeline: List[Dict[str, Any]],
     total_duration_sec: float,
     timing_precision: str = "calibrated_sentence",
+    segments_meta: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
-    Assemble a lightweight Read-Along JSON manifest `{paragraphs, cues}` for a chapter.
-    `segments_timeline` items: {text, p_idx, is_title, start, duration, native_cues}
+    Assemble a lightweight Read-Along JSON manifest `{paragraphs, cues, segments}` for a chapter.
+    `segments_timeline` items: {text, p_idx, is_title, start, duration, native_cues, seg_idx?}
     """
     para_map: Dict[int, Dict[str, Any]] = {}
     cues: List[Dict[str, Any]] = []
 
-    for item in segments_timeline:
+    for idx, item in enumerate(segments_timeline):
         txt = str(item.get("text") or "").strip()
         if not txt:
             continue
@@ -123,8 +124,12 @@ def build_chapter_sync_manifest(
             paragraph_index=p_idx,
             native_cues=item.get("native_cues"),
         )
+        has_seg_idx = "seg_idx" in item and item.get("seg_idx") is not None
+        seg_idx_val = int(item.get("seg_idx", idx)) if has_seg_idx else None
         for c in seg_cues:
             c["id"] = len(cues)
+            if seg_idx_val is not None:
+                c["seg_idx"] = seg_idx_val
             cues.append(c)
 
     paragraphs = [para_map[k] for k in sorted(para_map.keys())]
@@ -138,6 +143,7 @@ def build_chapter_sync_manifest(
         "timing_precision": timing_precision,
         "paragraphs": paragraphs,
         "cues": cues,
+        "segments": segments_meta or [],
     }
 
 

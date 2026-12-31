@@ -187,6 +187,14 @@
   let onToast = (msg) => console.log(msg);
   let onOpenAudiobookTab = () => {};
   let onPlayChapter = () => {};
+  let getCurrentVoices = () => [];
+  let onJobAudiobookUpdated = () => {};
+
+  // Phase 2: 30s Catch-Up Recap state
+  const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
+  const recapCheckedJobs = new Set();
+  const recapPromptDismissedJobs = new Set();
+  let recapInFlight = false;
 
   // Sleep Timer state
   let sleepMode = "0"; // "0" | "15" | "30" | "45" | "60" | "chapter"
@@ -297,6 +305,193 @@
     return Math.max(0, Math.min(cues.length - 1, hi));
   }
 
+  function closeSegmentEditor() {
+    const body = el("abReadAlongBody");
+    if (!body) return;
+    body.querySelectorAll(".ab-seg-editor").forEach((n) => n.remove());
+    body.querySelectorAll(".ab-cue.is-editing-cue").forEach((n) => n.classList.remove("is-editing-cue"));
+  }
+
+  function findSegmentMeta(segIdx) {
+    if (!currentSyncData || !Array.isArray(currentSyncData.segments)) return null;
+    return currentSyncData.segments.find((s) => Number(s.seg_idx) === Number(segIdx)) || null;
+  }
+
+  async function regenerateSegment(segIdx, editedText, selectedVoice, editorEl, cue, seg) {
+    if (!currentJob || !currentChapterIdx) return;
+    const submitBtn = editorEl.querySelector(".ab-seg-submit-btn");
+    const cancelBtn = editorEl.querySelector(".ab-seg-cancel-btn");
+    const textInput = editorEl.querySelector(".ab-seg-text-input");
+    const voiceSelect = editorEl.querySelector(".ab-seg-voice-select");
+    const origLabel = submitBtn ? submitBtn.textContent : "";
+
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.innerHTML = `<span class="ab-inline-spinner"></span> Đang thu âm lại...`;
+    }
+    if (cancelBtn) cancelBtn.disabled = true;
+    if (textInput) textInput.disabled = true;
+    if (voiceSelect) voiceSelect.disabled = true;
+
+    const payload = { segment_index: Number(segIdx) };
+    const cleanText = String(editedText || "").trim();
+    if (cleanText) {
+      payload.spoken_text = cleanText;
+      if (!seg || !seg.spoken_text || seg.spoken_text === seg.display_text) {
+        payload.new_text = cleanText;
+      }
+    }
+    if (selectedVoice) payload.voice = selectedVoice;
+    const moodVal = el("abMoodSelect")?.value;
+    if (moodVal) payload.mood = moodVal;
+
+    try {
+      const url = `/api/jobs/${encodeURIComponent(currentJob.id)}/audiobook/chapter/${encodeURIComponent(
+        String(currentChapterIdx)
+      )}/regenerate-segment`;
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (_) {}
+      if (!res.ok || !data.ok) {
+        const msg =
+          (data && (data.detail || data.error || data.message)) ||
+          `Lỗi thu âm lại đoạn (HTTP ${res.status})`;
+        throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+      }
+
+      const audioEl = el("abAudioElement");
+      const prevTime = Number(audioEl?.currentTime || 0);
+      const wasPlaying = Boolean(audioEl && !audioEl.paused);
+      const ts = Date.now();
+
+      // Update in-memory job audiobook metadata if returned
+      if (data.audiobook && currentJob) {
+        currentJob.audiobook = data.audiobook;
+      } else if (data.chapter && currentJob && currentJob.audiobook && Array.isArray(currentJob.audiobook.chapters)) {
+        const idxPos = currentJob.audiobook.chapters.findIndex(
+          (c) => Number(c.index) === Number(currentChapterIdx)
+        );
+        if (idxPos >= 0) currentJob.audiobook.chapters[idxPos] = data.chapter;
+      }
+      onJobAudiobookUpdated(currentJob.id, data.audiobook || null, data.chapter || null);
+
+      closeSegmentEditor();
+
+      // Update cache-busted chapter audio & smoothly restore timestamp
+      if (audioEl) {
+        const freshUrl = `/api/audio/${encodeURIComponent(currentJob.id)}/chapter/${currentChapterIdx}?t=${ts}`;
+        const restoreTime = Number.isFinite(prevTime) && prevTime > 0
+          ? prevTime
+          : Number(data.segment?.start ?? cue?.start ?? 0);
+        const onReady = () => {
+          setPitchPreserved(audioEl);
+          const dur = Number.isFinite(audioEl.duration) ? audioEl.duration : restoreTime + 1;
+          audioEl.currentTime = Math.max(0, Math.min(restoreTime, Math.max(0, dur - 0.3)));
+          updateRemainingTimeUI();
+          updateMiniPlayer();
+          if (wasPlaying) {
+            audioEl.play().catch(() => {});
+          }
+        };
+        audioEl.src = freshUrl;
+        audioEl.setAttribute("data-src-url", freshUrl);
+        audioEl.addEventListener("loadedmetadata", onReady, { once: true });
+        audioEl.load();
+      }
+
+      // Reload fresh sync.json (bypassing cache)
+      const chs = (currentJob.audiobook && currentJob.audiobook.chapters) || [];
+      const ch =
+        data.chapter ||
+        chs.find((c) => Number(c.index) === Number(currentChapterIdx)) || {
+          index: currentChapterIdx,
+          has_sync: true,
+        };
+      await loadReadAlongForChapter(currentJob, ch, ts);
+      highlightActiveCue(Number(audioEl?.currentTime || prevTime || 0));
+      onToast(`✅ Đã thu âm lại đoạn #${Number(segIdx) + 1} thành công!`, "success");
+    } catch (err) {
+      onToast(err.message || "Không thể thu âm lại đoạn này.", "error");
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = origLabel || "⚡ Thu âm lại đoạn này";
+      }
+      if (cancelBtn) cancelBtn.disabled = false;
+      if (textInput) textInput.disabled = false;
+      if (voiceSelect) voiceSelect.disabled = false;
+    }
+  }
+
+  function openSegmentEditor(cueWrap, cue, segIdx) {
+    closeSegmentEditor();
+    if (!cueWrap || !currentJob) return;
+
+    const seg = findSegmentMeta(segIdx);
+    const initialText = (seg && (seg.spoken_text || seg.display_text)) || (cue && cue.text) || "";
+    const curVoice = (seg && seg.voice) || "";
+    const voices = getCurrentVoices() || [];
+
+    const cueSpan = cueWrap.querySelector(".ab-cue");
+    cueSpan?.classList.add("is-editing-cue");
+
+    const voiceOptions = [
+      `<option value="">— Giữ nguyên giọng hiện tại${curVoice ? ` (${escapeHtml(curVoice)})` : ""} —</option>`,
+      ...voices.map(
+        (v) =>
+          `<option value="${escapeHtml(v.id)}"${v.id === curVoice ? " selected" : ""}>${escapeHtml(
+            v.name || v.id
+          )}</option>`
+      ),
+    ].join("");
+
+    const kindBadge =
+      seg && seg.kind
+        ? `<span class="badge-pill ab-seg-kind-pill">${escapeHtml(seg.kind)}</span>`
+        : "";
+
+    const editor = document.createElement("div");
+    editor.className = "ab-seg-editor";
+    editor.setAttribute("data-seg-idx", String(segIdx));
+    editor.innerHTML = `
+      <div class="ab-seg-editor-header">
+        <div class="ab-seg-editor-title">
+          <strong>🔄 Thu âm lại đoạn #${Number(segIdx) + 1}</strong>
+          ${kindBadge}
+        </div>
+        <span class="text-xs text-muted">Sửa phiên âm hoặc đổi giọng rồi bấm Thu âm lại</span>
+      </div>
+      <textarea class="input-textarea ab-seg-text-input" rows="2" placeholder="Nhập nội dung đọc (spoken text)...">${escapeHtml(
+        initialText
+      )}</textarea>
+      <div class="ab-seg-editor-controls">
+        <select class="input-select-sm ab-seg-voice-select" title="Chọn giọng đọc riêng cho đoạn này">
+          ${voiceOptions}
+        </select>
+        <div class="ab-seg-editor-actions">
+          <button type="button" class="btn btn-primary btn-sm ab-seg-submit-btn">⚡ Thu âm lại đoạn này</button>
+          <button type="button" class="btn btn-ghost-sm ab-seg-cancel-btn">Hủy</button>
+        </div>
+      </div>
+    `;
+
+    cueWrap.insertAdjacentElement("afterend", editor);
+
+    const textInput = editor.querySelector(".ab-seg-text-input");
+    const voiceSelect = editor.querySelector(".ab-seg-voice-select");
+    editor.querySelector(".ab-seg-cancel-btn")?.addEventListener("click", () => closeSegmentEditor());
+    editor.querySelector(".ab-seg-submit-btn")?.addEventListener("click", () => {
+      regenerateSegment(segIdx, textInput?.value || "", voiceSelect?.value || "", editor, cue, seg);
+    });
+    textInput?.focus();
+    editor.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
   function renderReadAlongBody(syncData) {
     const body = el("abReadAlongBody");
     const card = el("abReadAlongCard");
@@ -322,12 +517,16 @@
         const meta = paraMeta.get(pid);
         const cls = meta && meta.is_title ? "ab-ra-para ab-ra-heading" : "ab-ra-para";
         const spans = cues
-          .map(
-            (c) =>
-              `<span class="ab-cue" data-cue-idx="${c._idx}" data-start="${c.start}">${escapeHtml(c.text)}</span>`
-          )
+          .map((c) => {
+            const hasSeg = c.seg_idx !== null && c.seg_idx !== undefined;
+            const cueSpan = `<span class="ab-cue" data-cue-idx="${c._idx}" data-start="${c.start}"${
+              hasSeg ? ` data-seg-idx="${c.seg_idx}"` : ""
+            }>${escapeHtml(c.text)}</span>`;
+            if (!hasSeg) return cueSpan;
+            return `<span class="ab-cue-wrap">${cueSpan}<button type="button" class="ab-cue-regen-btn" data-cue-idx="${c._idx}" data-seg-idx="${c.seg_idx}" title="Tạo lại riêng đoạn đọc lỗi này" aria-label="Tạo lại riêng đoạn đọc lỗi này">🔄</button></span>`;
+          })
           .join(" ");
-        return `<p class="${cls}" data-p-idx="${pid}">${spans}</p>`;
+        return `<div class="${cls}" data-p-idx="${pid}">${spans}</div>`;
       })
       .join("");
 
@@ -345,12 +544,23 @@
         el("btnAbJumpToActive")?.classList.add("hidden");
       });
     });
+
+    body.querySelectorAll(".ab-cue-regen-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const cueIdx = Number(btn.getAttribute("data-cue-idx"));
+        const segIdx = Number(btn.getAttribute("data-seg-idx"));
+        const cue = syncData.cues[cueIdx];
+        const wrap = btn.closest(".ab-cue-wrap");
+        openSegmentEditor(wrap, cue, segIdx);
+      });
+    });
   }
 
-  async function loadReadAlongForChapter(job, ch) {
+  async function loadReadAlongForChapter(job, ch, forceBust = 0) {
     const lkSrt = el("abLinkSrt");
     const lkVtt = el("abLinkVtt");
-    if (!job || !ch || !ch.has_sync) {
+    if (!job || !ch || (!ch.has_sync && !forceBust)) {
       currentSyncData = null;
       el("abReadAlongCard")?.classList.add("hidden");
       lkSrt?.classList.add("hidden");
@@ -361,14 +571,22 @@
     if (lkSrt) { lkSrt.href = `${base}/subtitles.srt`; lkSrt.classList.remove("hidden"); }
     if (lkVtt) { lkVtt.href = `${base}/subtitles.vtt`; lkVtt.classList.remove("hidden"); }
 
-    const cacheKey = `${job.id}|${ch.index}|${ch.built_at || ch.filename || ""}`;
-    if (syncCache.has(cacheKey)) {
+    const cachePrefix = `${job.id}|${ch.index}|`;
+    const cacheKey = `${cachePrefix}${forceBust || ch.built_at || ch.filename || ""}`;
+    if (forceBust) {
+      for (const k of Array.from(syncCache.keys())) {
+        if (k.startsWith(cachePrefix)) syncCache.delete(k);
+      }
+    } else if (syncCache.has(cacheKey)) {
       currentSyncData = syncCache.get(cacheKey);
       renderReadAlongBody(currentSyncData);
       return;
     }
     try {
-      const res = await fetch(`${base}/sync?v=${encodeURIComponent(String(ch.built_at || ""))}`);
+      const qs = forceBust
+        ? `t=${encodeURIComponent(String(forceBust))}`
+        : `v=${encodeURIComponent(String(ch.built_at || ""))}`;
+      const res = await fetch(`${base}/sync?${qs}`);
       if (!res.ok) {
         currentSyncData = null;
         el("abReadAlongCard")?.classList.add("hidden");
@@ -383,6 +601,139 @@
     } catch (_) {
       currentSyncData = null;
       el("abReadAlongCard")?.classList.add("hidden");
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 3B. 30-SECOND AI CATCH-UP RECAP ("Nghe tới đâu rồi?")
+  // -------------------------------------------------------------------------
+  function hideRecapBanner(dismissForJob = false) {
+    const recapAudio = el("abRecapAudio");
+    if (recapAudio) {
+      try {
+        recapAudio.pause();
+      } catch (_) {}
+    }
+    el("abRecapBanner")?.classList.add("hidden");
+    el("abRecapPromptRow")?.classList.add("hidden");
+    el("abRecapBody")?.classList.add("hidden");
+    if (dismissForJob && currentJob && currentJob.id) {
+      recapPromptDismissedJobs.add(currentJob.id);
+    }
+  }
+
+  function showRecapReturnPrompt(job, st) {
+    const banner = el("abRecapBanner");
+    const promptRow = el("abRecapPromptRow");
+    const body = el("abRecapBody");
+    if (!banner || !promptRow) return;
+
+    const hoursAgo = Math.max(12, Math.round((Date.now() - Number(st.updatedAt || 0)) / 3600000));
+    const chNum = Number(st.chapterIdx || currentChapterIdx || 1);
+    const posStr = fmtClock(st.currentTime || 0);
+    if (el("abRecapMeta")) {
+      el("abRecapMeta").textContent = `Lần nghe trước: ${hoursAgo} giờ trước · Ch.${chNum} (${posStr})`;
+    }
+    if (el("abRecapPromptText")) {
+      el("abRecapPromptText").textContent = `Bạn đã dừng ở Chương ${chNum} (${posStr}) cách đây ${hoursAgo} giờ.`;
+    }
+    body?.classList.add("hidden");
+    promptRow.classList.remove("hidden");
+    banner.classList.remove("hidden");
+  }
+
+  async function requestCatchupRecap() {
+    if (!currentJob || recapInFlight) return;
+    const audioEl = el("abAudioElement");
+    const btn = el("btnAbCatchupRecap");
+    const banner = el("abRecapBanner");
+    const promptRow = el("abRecapPromptRow");
+    const body = el("abRecapBody");
+    const textEl = el("abRecapText");
+    const metaEl = el("abRecapMeta");
+    const audioRow = el("abRecapAudioRow");
+    const recapAudio = el("abRecapAudio");
+    const warnEl = el("abRecapAudioWarn");
+
+    const st = getBookState(currentJob.id);
+    const chapterIndex = Number(currentChapterIdx || st.chapterIdx || 1);
+    const positionSec = Number(audioEl?.currentTime || st.currentTime || 0);
+
+    // Pause main audiobook so recap audio won't overlap
+    if (audioEl && !audioEl.paused) {
+      try {
+        audioEl.pause();
+      } catch (_) {}
+    }
+
+    recapInFlight = true;
+    const origBtnText = btn ? btn.textContent : "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang tóm tắt...";
+    }
+    if (banner) banner.classList.remove("hidden");
+    promptRow?.classList.add("hidden");
+    body?.classList.remove("hidden");
+    audioRow?.classList.add("hidden");
+    warnEl?.classList.add("hidden");
+    if (metaEl) metaEl.textContent = `Chương ${chapterIndex} · ${fmtClock(positionSec)}`;
+    if (textEl) textEl.textContent = "⏳ AI đang đọc lại bối cảnh và soạn bản tóm tắt 30 giây cho bạn...";
+
+    try {
+      const res = await fetch(`/api/jobs/${encodeURIComponent(currentJob.id)}/audiobook/recap`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chapter_index: chapterIndex,
+          position_sec: positionSec,
+          speak: true,
+        }),
+      });
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (_) {}
+      if (!res.ok || !data.ok) {
+        const msg =
+          (data && (data.detail || data.error || data.message)) ||
+          `Không thể tạo tóm tắt 30s (HTTP ${res.status})`;
+        throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+      }
+
+      if (metaEl) {
+        const titlePart = data.chapter_title ? `: ${data.chapter_title}` : "";
+        metaEl.textContent = `Chương ${data.chapter_index ?? chapterIndex}${titlePart} · ${fmtClock(
+          data.position_sec ?? positionSec
+        )}`;
+      }
+      if (textEl) {
+        textEl.textContent = data.recap_text || "Chưa có nội dung tóm tắt.";
+      }
+
+      if (data.audio_base64 && recapAudio) {
+        const mime = data.audio_mime || "audio/mpeg";
+        recapAudio.src = `data:${mime};base64,${data.audio_base64}`;
+        audioRow?.classList.remove("hidden");
+        warnEl?.classList.add("hidden");
+        recapAudio.play().catch(() => {});
+      } else {
+        audioRow?.classList.add("hidden");
+        if (data.audio_error && warnEl) {
+          warnEl.textContent = `Lưu ý âm thanh tóm tắt: ${data.audio_error}`;
+          warnEl.classList.remove("hidden");
+        }
+      }
+      onToast("🧠 Đã sẵn sàng bản tóm tắt 30s!", "success");
+    } catch (err) {
+      if (textEl) textEl.textContent = `⚠️ ${err.message || "Không thể tạo tóm tắt 30s."}`;
+      onToast(err.message || "Lỗi khi tạo tóm tắt 30s", "error");
+    } finally {
+      recapInFlight = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origBtnText || "🧠 Tóm tắt 30s";
+      }
     }
   }
 
@@ -565,9 +916,15 @@
     if (opts.onToast) onToast = opts.onToast;
     if (opts.onOpenAudiobookTab) onOpenAudiobookTab = opts.onOpenAudiobookTab;
     if (opts.onPlayChapter) onPlayChapter = opts.onPlayChapter;
+    if (opts.getCurrentVoices) getCurrentVoices = opts.getCurrentVoices;
+    if (opts.onJobAudiobookUpdated) onJobAudiobookUpdated = opts.onJobAudiobookUpdated;
 
     const audioEl = el("abAudioElement");
     setPitchPreserved(audioEl);
+
+    el("btnAbCatchupRecap")?.addEventListener("click", () => requestCatchupRecap());
+    el("btnAbRecapFromPrompt")?.addEventListener("click", () => requestCatchupRecap());
+    el("btnAbCloseRecap")?.addEventListener("click", () => hideRecapBanner(true));
 
     el("btnAbSkipBack")?.addEventListener("click", () => skipBy(-15));
     el("btnAbSkipFwd")?.addEventListener("click", () => skipBy(30));
@@ -774,11 +1131,31 @@
 
   window.BTHAudiobookPlayer = {
     init,
+    onJobSwitched() {
+      closeSegmentEditor();
+      hideRecapBanner(false);
+    },
     onChapterLoaded(job, ch, seekToSec = null) {
+      const prevJobId = currentJob && currentJob.id;
       currentJob = job;
       currentChapterIdx = Number(ch.index);
       const audioEl = el("abAudioElement");
       const st = getBookState(job.id);
+      if (prevJobId && prevJobId !== job.id) {
+        closeSegmentEditor();
+        hideRecapBanner(false);
+      }
+      // Offer non-intrusive 30s catch-up recap if returning after > 12 hours and position_sec > 30
+      if (!recapCheckedJobs.has(job.id) && !recapPromptDismissedJobs.has(job.id)) {
+        recapCheckedJobs.add(job.id);
+        if (
+          Number(st.updatedAt || 0) > 0 &&
+          Date.now() - Number(st.updatedAt) > TWELVE_HOURS_MS &&
+          Number(st.currentTime || 0) > 30
+        ) {
+          showRecapReturnPrompt(job, st);
+        }
+      }
       if (audioEl) {
         setPitchPreserved(audioEl);
         const savedRate = Number(st.rate || 1);

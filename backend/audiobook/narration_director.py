@@ -12,6 +12,7 @@ SegmentKind = Literal[
     "NARRATION",
     "LIST_ITEM",
     "QUOTE",
+    "DIALOGUE",
     "KEY_TAKEAWAY",
     "SCENE_BREAK",
 ]
@@ -29,6 +30,7 @@ class NarrationSegment:
     pause_after_ms: int = 620
     is_paragraph_end: bool = False
     is_title: bool = False
+    spoken_text: str = ""
 
 
 # Industry-standard ACX / Audible pause cadence (ms) tuned for Vietnamese audiobooks
@@ -42,6 +44,8 @@ BASE_PAUSES_MS: Dict[str, int] = {
     "LIST_ITEM": 680,
     "QUOTE_PRE": 800,
     "QUOTE": 950,
+    "DIALOGUE_PRE": 380,
+    "DIALOGUE": 620,
     "KEY_TAKEAWAY": 920,
     "SCENE_BREAK": 2200,
     "CHAPTER_TAIL": 2600,
@@ -140,6 +144,12 @@ ROLE_STYLE_DELTAS: Dict[str, Dict[str, Any]] = {
         "edge_rate_extra": -4,
         "edge_pitch_extra": -1,
     },
+    "DIALOGUE": {
+        "gemini": "natural, lively conversational dialogue with subtle character warmth",
+        "openai": " Read this dialogue naturally with lively conversational inflection.",
+        "edge_rate_extra": 0,
+        "edge_pitch_extra": 1,
+    },
     "KEY_TAKEAWAY": {
         "gemini": "thoughtful, deliberate, slightly slower with quiet emphasis",
         "openai": " Deliver this key insight slightly slower with quiet emphasis.",
@@ -213,8 +223,92 @@ _ENGLISH_GLOSS_PAREN_RE = re.compile(
 )
 _SCENE_BREAK_RE = re.compile(r"^\s*(?:\*\s*\*\s*\*|---\s*$|—\s*—\s*—|#\s*#\s*#)\s*$")
 _QUOTE_WRAP_RE = re.compile(r'^[""«“].+[""»”]$')
+_DIALOGUE_DASH_RE = re.compile(r'^(?:[—–]\s+\S|-\s*[“"«])')
+_DIALOGUE_SPEAKER_RE = re.compile(r'^[A-ZĐÀ-ÝĂÂÊÔƠƯẠ-Ỹ][\w\s.]{0,28}:\s*[“"«]', re.UNICODE)
+_DIALOGUE_CONVERSATIONAL_QUOTE_RE = re.compile(r'^[“"«].+[?!][”"»]$')
 _SUBHEADING_PREFIX_RE = re.compile(r"^(?:\d+(?:\.\d+){1,3})\s+\S")
 _SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?…])\s+")
+
+
+def _is_acronym_term(term: str) -> bool:
+    """Short all-caps alphabetic acronyms (2-6 letters) are matched case-sensitively so 'AI' never hits Vietnamese 'ai'."""
+    return 2 <= len(term) <= 6 and term.isalpha() and term.isupper()
+
+
+def normalize_pronunciation_dict(
+    entries: Optional[List[Dict[str, str]]],
+) -> List[Dict[str, str]]:
+    """Normalize pronunciation override entries accepting term/spoken or src/dst keys."""
+    if not entries or not isinstance(entries, list):
+        return []
+    seen: Dict[str, int] = {}
+    out: List[Dict[str, str]] = []
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        term = str(item.get("term") if item.get("term") is not None else item.get("src") or "").strip()
+        spoken = str(item.get("spoken") if item.get("spoken") is not None else item.get("dst") or "").strip()
+        if not term or not spoken:
+            continue
+        term = unicodedata.normalize("NFC", term)
+        spoken = unicodedata.normalize("NFC", spoken)
+        entry = {"term": term, "spoken": spoken}
+        if term in seen:
+            out[seen[term]] = entry
+        else:
+            seen[term] = len(out)
+            out.append(entry)
+    return out
+
+
+def apply_pronunciation_dict(
+    text: str,
+    entries: Optional[List[Dict[str, str]]],
+) -> str:
+    """
+    Single-pass longest-first pronunciation substitution so replacements never cascade.
+    - Word-boundary safe `(?<!\\w)...(?!\\w)` when term starts/ends with alphanumeric.
+    - Short all-caps acronyms (2-6 uppercase letters, e.g. AI, PBC, TPOT) are matched case-sensitively.
+    - Regular terms are matched case-insensitively.
+    """
+    if not text:
+        return ""
+    norm_entries = normalize_pronunciation_dict(entries)
+    if not norm_entries:
+        return text
+
+    src = unicodedata.normalize("NFC", text)
+    ordered = sorted(norm_entries, key=lambda e: len(e["term"]), reverse=True)
+
+    exact_map: Dict[str, str] = {}
+    lower_map: Dict[str, str] = {}
+    patterns: List[str] = []
+
+    for entry in ordered:
+        term = entry["term"]
+        spoken = entry["spoken"]
+        escaped = re.escape(term)
+        prefix = r"(?<!\w)" if term[0].isalnum() else ""
+        suffix = r"(?!\w)" if term[-1].isalnum() else ""
+        if _is_acronym_term(term):
+            exact_map[term] = spoken
+            patterns.append(f"{prefix}(?:{escaped}){suffix}")
+        else:
+            lower_map[term.lower()] = spoken
+            patterns.append(f"{prefix}(?i:{escaped}){suffix}")
+
+    if not patterns:
+        return src
+
+    combined = re.compile("|".join(patterns), re.UNICODE)
+
+    def _replace(m: re.Match) -> str:
+        matched = m.group(0)
+        if matched in exact_map:
+            return exact_map[matched]
+        return lower_map.get(matched.lower(), matched)
+
+    return combined.sub(_replace, src)
 
 
 def normalize_vietnamese_for_speech(
@@ -343,8 +437,12 @@ def classify_paragraph_kind(
     s = (text or "").strip()
     if not s or _SCENE_BREAK_RE.match(s):
         return "SCENE_BREAK"
+    if _DIALOGUE_DASH_RE.match(s) or _DIALOGUE_SPEAKER_RE.match(s):
+        return "DIALOGUE"
     if is_bullet:
         return "LIST_ITEM"
+    if _DIALOGUE_CONVERSATIONAL_QUOTE_RE.match(s) and len(s) <= 140:
+        return "DIALOGUE"
     if _QUOTE_WRAP_RE.match(s) and len(s) >= 24:
         return "QUOTE"
     # Short standalone numbered or uppercase subheading
@@ -385,6 +483,7 @@ def build_chapter_narration_segments(
     announce_chapters: bool = True,
     strip_english_gloss: bool = False,
     max_words_per_beat: int = 34,
+    pronunciation_dict: Optional[List[Dict[str, str]]] = None,
 ) -> List[NarrationSegment]:
     """
     Convert a chapter's title + paragraphs into typed, breath-paced NarrationSegments.
@@ -393,6 +492,12 @@ def build_chapter_narration_segments(
     """
     segments: List[NarrationSegment] = []
     scale = PACING_SCALE.get((pacing or "standard").lower(), 1.0)
+    pron_entries = normalize_pronunciation_dict(pronunciation_dict)
+
+    def _spoken_for(display_text: str) -> str:
+        if not display_text:
+            return ""
+        return apply_pronunciation_dict(display_text, pron_entries) if pron_entries else display_text
 
     if announce_chapters and (title or "").strip():
         spoken_title = normalize_vietnamese_for_speech(
@@ -408,6 +513,7 @@ def build_chapter_narration_segments(
                     pause_after_ms=compute_pause_ms("CHAPTER_TITLE", pacing=pacing),
                     is_paragraph_end=True,
                     is_title=True,
+                    spoken_text=_spoken_for(spoken_title),
                 )
             )
 
@@ -427,11 +533,15 @@ def build_chapter_narration_segments(
                     pause_before_ms=0,
                     pause_after_ms=int(round(BASE_PAUSES_MS["SCENE_BREAK"] * scale)),
                     is_paragraph_end=True,
+                    spoken_text="",
                 )
             )
             continue
 
-        is_bullet = bool(re.match(r"^\s*(?:[•▪●◦◆◇■□▸▹►▻\-–—*+]|(?:\d{1,2}[.)]))\s+", raw))
+        is_bullet = (
+            not _DIALOGUE_DASH_RE.match(raw)
+            and bool(re.match(r"^\s*(?:[•▪●◦◆◇■□▸▹►▻\-*+]|(?:\d{1,2}[.)]))\s+", raw))
+        )
         kind = classify_paragraph_kind(raw, is_bullet=is_bullet)
         norm = normalize_vietnamese_for_speech(
             raw, lang_code=lang_code, strip_english_gloss=strip_english_gloss
@@ -444,6 +554,8 @@ def build_chapter_narration_segments(
             pause_before = int(round(BASE_PAUSES_MS["SUBHEADING_PRE"] * scale))
         elif kind == "QUOTE":
             pause_before = int(round(BASE_PAUSES_MS["QUOTE_PRE"] * scale))
+        elif kind == "DIALOGUE":
+            pause_before = int(round(BASE_PAUSES_MS["DIALOGUE_PRE"] * scale))
 
         if kind in ("SUBHEADING", "LIST_ITEM"):
             beats = [norm] if len(norm.split()) <= max_words_per_beat + 12 else split_into_breath_groups(norm, max_words=max_words_per_beat)
@@ -466,6 +578,7 @@ def build_chapter_narration_segments(
                     ),
                     is_paragraph_end=is_last,
                     is_title=(kind == "SUBHEADING"),
+                    spoken_text=_spoken_for(beat),
                 )
             )
 
@@ -495,7 +608,12 @@ def pack_narration_beats(
             and not packed[-1].is_paragraph_end
             and len(packed[-1].text) + len(seg.text) + 1 <= max_chars
         ):
+            prev_spoken = packed[-1].spoken_text or packed[-1].text
+            cur_spoken = seg.spoken_text or seg.text
+            has_spoken = bool(packed[-1].spoken_text or seg.spoken_text)
             packed[-1].text = f"{packed[-1].text} {seg.text}"
+            if has_spoken:
+                packed[-1].spoken_text = f"{prev_spoken} {cur_spoken}"
             packed[-1].pause_after_ms = seg.pause_after_ms
             packed[-1].is_paragraph_end = seg.is_paragraph_end
         else:
@@ -508,6 +626,7 @@ def pack_narration_beats(
                     pause_after_ms=seg.pause_after_ms,
                     is_paragraph_end=seg.is_paragraph_end,
                     is_title=seg.is_title,
+                    spoken_text=seg.spoken_text,
                 )
             )
     return packed
