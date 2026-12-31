@@ -456,6 +456,18 @@ def _iter_jobs(
                 yield j
 
 
+def _is_chapter_ready(c: Any) -> bool:
+    if not isinstance(c, dict):
+        return False
+    st = str(c.get("status") or "").strip().lower()
+    if st == "ready":
+        return True
+    # Legacy v1 audiobook chapters had filename/url without an explicit 'status' field
+    if not st and (c.get("filename") or c.get("stream_url") or c.get("url")):
+        return True
+    return False
+
+
 def build_library_catalog(
     jobs: Union[Dict[str, Dict[str, Any]], List[Dict[str, Any]]],
     base_url: str = "",
@@ -475,11 +487,7 @@ def build_library_catalog(
         ab = job.get("audiobook") if isinstance(job.get("audiobook"), dict) else {}
         raw_chapters = ab.get("chapters") if isinstance(ab.get("chapters"), list) else []
         ready_chapters = sorted(
-            [
-                c
-                for c in raw_chapters
-                if isinstance(c, dict) and c.get("status") == "ready"
-            ],
+            [c for c in raw_chapters if _is_chapter_ready(c)],
             key=lambda c: int(c.get("index") or 0),
         )
 
@@ -612,7 +620,7 @@ def build_podcast_rss_xml(
         channel_image = f"{base}/api/books/{first_id}/cover"
         author = _extract_author(first_job) or "Thư Viện Sách Nói — Tôi Luyện"
     else:
-        channel_link = f"{base}/library" if base else "/library"
+        channel_link = f"{base}/listen" if base else "/listen"
         channel_image = (
             f"{base}/api/books/{first_id}/cover"
             if first_id
@@ -641,11 +649,7 @@ def build_podcast_rss_xml(
         ab = job.get("audiobook") if isinstance(job.get("audiobook"), dict) else {}
         raw_chapters = ab.get("chapters") if isinstance(ab.get("chapters"), list) else []
         ready_chapters = sorted(
-            [
-                c
-                for c in raw_chapters
-                if isinstance(c, dict) and c.get("status") == "ready"
-            ],
+            [c for c in raw_chapters if _is_chapter_ready(c)],
             key=lambda c: int(c.get("index") or 0),
         )
         if not ready_chapters:

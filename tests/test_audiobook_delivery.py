@@ -42,6 +42,25 @@ def test_intro_outro_and_custom_voice_id():
     assert el_clone.effective_voice() == "AbCdEf1234567890"
 
 
+def test_legacy_v1_chapters_without_status_appear_in_library_and_rss(tmp_path):
+    legacy_job = {
+        "id": "leg1",
+        "title": "Legacy Book",
+        "status": "completed",
+        "format": "pdf",
+        "audiobook": {
+            "status": "completed",
+            "chapters": [
+                {"index": 1, "title": "Phần 1", "filename": "01.mp3", "duration_sec": 120.0, "url": "/api/audio/leg1/chapter/1"}
+            ],
+        },
+    }
+    cat = build_library_catalog([legacy_job])
+    assert cat[0]["has_audiobook"] is True and cat[0]["chapters_done"] == 1
+    rss = build_podcast_rss_xml([legacy_job], tmp_path, "https://sach.toiluyen.com", single_book=True)
+    assert "<item>" in rss and "https://sach.toiluyen.com/api/audio/leg1/chapter/1" in rss
+
+
 def test_delivery_api_library_covers_rss_and_pwa(tmp_path, monkeypatch):
     if conftest.MAIN_IMPORT_ERROR is not None:
         pytest.skip(f"backend.main import error: {conftest.MAIN_IMPORT_ERROR!r}")
